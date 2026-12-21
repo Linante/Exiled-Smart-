@@ -69,7 +69,7 @@
         </tbody>
       </table>
 
-      <!-- Smart Value v0.9 -->
+      <!-- Smart Value v1.2 -->
       <section
         v-if="list && smartPrice"
         class="mt-2 rounded border p-2 text-sm"
@@ -278,7 +278,11 @@ export default defineComponent({
       list: searchResult,
       smartPrice: computed(() => {
         if (!searchResult.value || error.value) return null;
-        const myMods = props.stats.map((s) => s.text).filter(Boolean);
+        const isJewel = props.item.category === ItemCategory.Jewel;
+        const myMods = props.stats
+          .filter((s) => !(props.item.isCorrupted && s.type === "implicit"))
+          .map((s) => s.text)
+          .filter(Boolean);
 
         return estimateSmartPrice(
           groupedResults.value
@@ -317,6 +321,7 @@ export default defineComponent({
             disabled: s.disabled,
           })),
           myMods,
+          isJewel,
         );
       }),
       groupedResults: computed(() => {
