@@ -10,9 +10,9 @@ export type Listing = {
 }
 
 export type StatRollInput = {
-  value?: number
-  min?: number
-  max?: number
+  value?: number | string
+  min?: number | string
+  max?: number | string
   disabled?: boolean
 }
 
