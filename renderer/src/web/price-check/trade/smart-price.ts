@@ -1,4 +1,4 @@
-/** SmartPrice v1.5: Full PoE 2 Pricing Engine with Template-Aware Regex (# and digits),
+/** SmartPrice v1.6: Skill-Level Tier Scaling (+1 vs +2 vs +3..+5),
  * Unmatched Power Premium, Whole-Number Divine Rounding, and 4-Archetype Synergy.
  */
 export type Listing = {
@@ -40,9 +40,7 @@ export type Estimate = {
 };
 
 const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
-  { rx: /\+?[\d#]+\s+to level of (all )?.*skills/i, weight: 3.0 },
   { rx: /increased movement speed/i, weight: 2.5 },
-  { rx: /\+?[\d#]+\s+to spirit/i, weight: 2.4 },
   { rx: /to chaos resistance/i, weight: 2.2 },
   { rx: /to all elemental resistances/i, weight: 2.0 },
   { rx: /increased rarity of items found/i, weight: 2.0 },
@@ -127,6 +125,27 @@ function detectDamageElement(rawMod: string): ElementTag | null {
 }
 
 function scoreModValue(rawMod: string): number {
+  const skillMatch = rawMod.match(/\+?(\d+)\s+to level of (all )?.*skills/i);
+  if (skillMatch) {
+    const lvl = parseInt(skillMatch[1], 10);
+    if (Number.isFinite(lvl) && lvl >= 1) {
+      return 2.2 + (lvl - 1) * 1.3;
+    }
+    return 3.0;
+  }
+  if (/\+?[\d#]+\s+to level of (all )?.*skills/i.test(rawMod)) {
+    return 3.0;
+  }
+
+  const spiritMatch = rawMod.match(/\+?(\d+)\s+to spirit/i);
+  if (spiritMatch) {
+    const sp = parseInt(spiritMatch[1], 10);
+    return sp >= 40 ? 2.8 : 2.3;
+  }
+  if (/\+?[\d#]+\s+to spirit/i.test(rawMod)) {
+    return 2.4;
+  }
+
   for (const p of HIGH_VALUE_PATTERNS) {
     if (p.rx.test(rawMod)) return p.weight;
   }
