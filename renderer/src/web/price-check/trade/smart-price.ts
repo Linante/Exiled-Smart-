@@ -1,6 +1,6 @@
-/** SmartPrice v0.6: Smooth, stable local pricing engine.
- * Eliminates erratic price jumps when toggling search filters by anchoring
- * item power to full parsed item mods and using continuous similarity weights.
+/** SmartPrice v0.8: Value-aware local pricing engine with Elemental & Combat Cluster Synergy
+ * (amulet/wand +Spell skills + Spell dmg/Cast speed, +Melee skills + Phys/Attack mods,
+ * plus single-element matching). Zero extra network requests.
  */
 export type Listing = {
   amount: number
@@ -43,16 +43,93 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   { rx: /increased attack speed|increased cast speed/i, weight: 1.8 },
   { rx: /to (fire|cold|lightning) resistance/i, weight: 1.75 },
   { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.6 },
+  { rx: /increased spell damage/i, weight: 1.55 },
+  { rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
+  { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.45 },
   { rx: /to strength|to dexterity|to intelligence|to all attributes/i, weight: 1.1 },
 ]
 
 type Archetype = 'attack' | 'spell' | 'minion' | 'universal'
+type ElementTag = 'fire' | 'cold' | 'lightning' | 'chaos' | 'physical'
 
 function classifyModArchetype(rawMod: string): Archetype {
   if (/minion/i.test(rawMod)) return 'minion'
-  if (/spell damage|cast speed|level of all spell|mana regeneration/i.test(rawMod)) return 'spell'
-  if (/attack speed|physical damage|accuracy|bow|melee|projectile attack/i.test(rawMod)) return 'attack'
+  if (/spell damage|cast speed|level of all.*spell|mana regeneration/i.test(rawMod)) return 'spell'
+  if (/attack speed|physical damage|accuracy|bow|melee|projectile attack|damage to attacks/i.test(rawMod)) return 'attack'
   return 'universal'
+}
+
+function detectDamageElement(rawMod: string): ElementTag | null {
+  if (/resistance/i.test(rawMod)) return null
+  if (/\bfire\b/i.test(rawMod)) return 'fire'
+  if (/\bcold\b/i.test(rawMod)) return 'cold'
+  if (/\blightning\b/i.test(rawMod)) return 'lightning'
+  if (/\bchaos\b/i.test(rawMod)) return 'chaos'
+  if (/\bphysical\b/i.test(rawMod)) return 'physical'
+  return null
+}
+
+function computeClusterSynergy(mods: readonly string[]): {
+  bonusScore: number
+  label: string
+} {
+  const counts: Record<ElementTag, number> = {
+    fire: 0,
+    cold: 0,
+    lightning: 0,
+    chaos: 0,
+    physical: 0,
+  }
+
+  let hasAllSpellSkills = false
+  let spellSupportCount = 0
+  let hasAllMeleeSkills = false
+  let meleeSupportCount = 0
+
+  for (const m of mods) {
+    const el = detectDamageElement(m)
+    if (el) counts[el]++
+
+    if (/\+\d+\s+to level of all.*spell/i.test(m)) hasAllSpellSkills = true
+    else if (/increased spell damage|increased cast speed/i.test(m)) spellSupportCount++
+
+    if (/\+\d+\s+to level of all melee/i.test(m)) hasAllMeleeSkills = true
+    else if (/physical damage|increased attack speed|accuracy rating|damage to attacks/i.test(m)) {
+      meleeSupportCount++
+    }
+  }
+
+  let bestEl: ElementTag | null = null
+  let bestElCount = 0
+  for (const el of Object.keys(counts) as ElementTag[]) {
+    if (counts[el] > bestElCount) {
+      bestElCount = counts[el]
+      bestEl = el
+    }
+  }
+
+  let bonusScore = 0
+  const tags: string[] = []
+
+  if (bestEl && bestElCount >= 2) {
+    bonusScore += (bestElCount - 1) * 0.85
+    tags.push(bestEl[0].toUpperCase() + bestEl.slice(1))
+  }
+
+  if (hasAllSpellSkills && spellSupportCount >= 1) {
+    bonusScore += 0.85 * spellSupportCount
+    tags.push('Spell')
+  }
+
+  if (hasAllMeleeSkills && meleeSupportCount >= 1) {
+    bonusScore += 0.85 * meleeSupportCount
+    tags.push('Melee')
+  }
+
+  return {
+    bonusScore,
+    label: tags.length > 0 ? `${tags.join(' + ')} synergy` : '',
+  }
 }
 
 function evaluateSynergy(mods: readonly string[]): {
@@ -73,6 +150,7 @@ function evaluateSynergy(mods: readonly string[]): {
     else if (arch === 'minion') minionCount++
   }
 
+  const cluster = computeClusterSynergy(mods)
   const activeArchetypes = [attackCount > 0, spellCount > 0, minionCount > 0].filter(Boolean).length
 
   if (activeArchetypes >= 2 && Math.max(attackCount, spellCount, minionCount) <= 1) {
@@ -80,6 +158,14 @@ function evaluateSynergy(mods: readonly string[]): {
       multiplier: 0.88,
       isOffMeta: true,
       label: 'Mixed archetypes',
+    }
+  }
+
+  if (cluster.bonusScore > 0) {
+    return {
+      multiplier: 1.05,
+      isOffMeta: false,
+      label: cluster.label,
     }
   }
 
@@ -97,6 +183,11 @@ function scoreModValue(rawMod: string): number {
   return 0.7
 }
 
+function scoreFullModSet(mods: readonly string[]): number {
+  const base = mods.reduce((acc, m) => acc + scoreModValue(m), 0)
+  const synergyBonus = computeClusterSynergy(mods).bonusScore
+  return base + synergyBonus
+}
 function roundPrice(value: number): number {
   if (value >= 100) return Math.round(value)
   if (value >= 10) return Math.round(value * 10) / 10
@@ -166,6 +257,7 @@ function computeRollQuality(stats?: readonly StatRollInput[]): {
   if (avg <= 0.25) return { multiplier: 0.94, label: `Low rolls (${Math.round(avg * 100)}%)` }
   return { multiplier: 1, label: `Average (${Math.round(avg * 100)}%)` }
 }
+
 export function estimateSmartPrice(
   listings: readonly Listing[],
   allItemStats?: readonly StatRollInput[],
@@ -196,12 +288,12 @@ export function estimateSmartPrice(
 
   const myModList = myItemMods ?? []
   const myNormSet = new Set(myModList.map(normalizeMod))
-  const myTotalScore = myModList.reduce((acc, m) => acc + scoreModValue(m), 0)
+  const myTotalScore = scoreFullModSet(myModList)
   const synergy = evaluateSynergy(myModList)
 
   const analyzed = deduped.map((item) => {
     const lMods = item.mods ?? []
-    const lScore = lMods.reduce((acc, m) => acc + scoreModValue(m), 0)
+    const lScore = scoreFullModSet(lMods)
     let extraModsScore = 0
     for (const m of lMods) {
       if (!myNormSet.has(normalizeMod(m))) {
