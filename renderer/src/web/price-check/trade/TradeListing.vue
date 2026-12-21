@@ -69,11 +69,32 @@
         </tbody>
       </table>
 
-      <!-- Smart Value v0.3 -->
-      <section v-if="list && smartPrice" class="mt-2 rounded border border-green-700 bg-gray-900 p-2 text-sm">
-        <div class="flex items-center justify-between">
-          <span class="font-semibold text-green-300">Smart Value ({{ smartPrice.confidence.toUpperCase() }})</span>
-          <span class="text-xs text-gray-300">Liquidity: <strong>{{ smartPrice.liquidity }}</strong> · {{ smartPrice.rollTier }}</span>
+      <!-- Smart Value v0.4 -->
+      <section
+        v-if="list && smartPrice"
+        class="mt-2 rounded border p-2 text-sm"
+        :class="
+          smartPrice.rollTier.includes('Anti-synergy')
+            ? 'border-red-700 bg-gray-900'
+            : smartPrice.cappedBySuperior
+              ? 'border-amber-600 bg-gray-900'
+              : 'border-green-700 bg-gray-900'
+        "
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span
+            class="font-semibold"
+            :class="
+              smartPrice.rollTier.includes('Anti-synergy')
+                ? 'text-red-400'
+                : 'text-green-300'
+            "
+          >
+            Smart Value ({{ smartPrice.confidence.toUpperCase() }})
+          </span>
+          <span class="text-xs text-gray-300">
+            Liquidity: <strong>{{ smartPrice.liquidity }}</strong> · {{ smartPrice.rollTier }}
+          </span>
         </div>
         <div class="mt-1 grid grid-cols-3 gap-1 text-center">
           <div class="rounded bg-gray-800 p-1">
@@ -89,8 +110,19 @@
             <div class="font-semibold text-gray-200">{{ smartPrice.ambitious }} {{ smartPrice.currency }}</div>
           </div>
         </div>
-        <div class="mt-1 text-xs text-amber-300">{{ smartPrice.advice }}</div>
-        <div class="text-xs text-gray-400">Sample: {{ smartPrice.count }} valid ({{ smartPrice.excluded }} filtered) · Asking prices</div>
+        <div
+          class="mt-1 text-xs"
+          :class="
+            smartPrice.rollTier.includes('Anti-synergy')
+              ? 'text-red-300'
+              : 'text-amber-300'
+          "
+        >
+          {{ smartPrice.advice }}
+        </div>
+        <div class="text-xs text-gray-400">
+          Sample: {{ smartPrice.count }} valid ({{ smartPrice.excluded }} filtered) · Asking prices
+        </div>
       </section>
       <div v-else-if="list && groupedResults.some(Boolean)" class="mt-2 text-xs text-gray-400">
         Smart Value unavailable: fewer than 5 comparable sellers in one currency.
