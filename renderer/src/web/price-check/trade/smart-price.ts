@@ -1,6 +1,5 @@
-/** SmartPrice v1.1: Full PoE 2 Mod Formulation Audit & 4-Archetype Pricing Engine.
- * Handles gloves/quivers/foci/amulets/weapons with or without "all" in +skill levels,
- * hybrid Attack/Cast speed, and exact PoE 2 damage mod wording.
+/** SmartPrice v1.2: Full PoE 2 Pricing Engine with Non-Corrupted Implicit Support
+ * and Dedicated Jewel Evaluator (3-Mod / 4-Mod Core detection + Jewel-specific mod weights).
  */
 export type Listing = {
   amount: number
@@ -48,13 +47,21 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   { rx: /critical hit chance|critical damage bonus/i, weight: 1.9 },
   { rx: /increased (attack and cast|attack|cast) speed/i, weight: 1.8 },
   { rx: /to (fire|cold|lightning) resistance/i, weight: 1.75 },
-  { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.6 },
-  { rx: /increased spell damage/i, weight: 1.55 },
-  { rx: /damage with bow skills|projectile speed|reload speed|arrows pierce/i, weight: 1.55 },
-  { rx: /minions deal \d+% increased damage|minions have \d+% increased/i, weight: 1.55 },
+  { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.7 },
+  // Jewel & Caster/Attack specific high-value modifiers
+  { rx: /penetrates \d+% (fire|cold|lightning|elemental) resistance/i, weight: 1.85 },
+  { rx: /gain \d+ rage on hit|maximum rage/i, weight: 1.8 },
+  { rx: /increased spell damage/i, weight: 1.6 },
+  { rx: /damage with bow skills|projectile speed|reload speed|arrows pierce/i, weight: 1.6 },
+  { rx: /minions deal \d+% increased damage|minions have \d+% increased/i, weight: 1.6 },
+  { rx: /faster start of energy shield recharge|energy shield recharge rate/i, weight: 1.55 },
+  { rx: /increased (projectile|area|elemental|melee) damage/i, weight: 1.55 },
+  { rx: /increased (ailment|freeze|shock|ignite) magnitude/i, weight: 1.5 },
   { rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
-  { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.45 },
-  { rx: /to strength|to dexterity|to intelligence|to all attributes/i, weight: 1.1 },
+  { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
+  { rx: /increased block chance|increased maximum mana|mana regeneration rate/i, weight: 1.45 },
+  { rx: /recover \d+% of (life|mana) on kill/i, weight: 1.4 },
+  { rx: /to strength|to dexterity|to intelligence|to all attributes/i, weight: 1.15 },
 ]
 
 type Archetype = 'attack' | 'spell' | 'minion' | 'universal'
@@ -62,11 +69,12 @@ type ElementTag = 'fire' | 'cold' | 'lightning' | 'chaos' | 'physical'
 
 function classifyModArchetype(rawMod: string): Archetype {
   if (/minion/i.test(rawMod)) return 'minion'
-  // Hybrid attack & cast speed fits both archetypes without triggering a conflict
   if (/increased attack and cast speed/i.test(rawMod)) return 'universal'
-  if (/spell damage|cast speed|level of (all )?.*spell|mana regeneration/i.test(rawMod)) return 'spell'
+  if (/spell damage|cast speed|level of (all )?.*spell|mana regeneration|energy shield recharge/i.test(rawMod)) {
+    return 'spell'
+  }
   if (
-    /attack speed|physical damage|accuracy|bow|crossbow|reload speed|projectile|melee|damage to attacks/i.test(
+    /attack speed|physical damage|accuracy|bow|crossbow|reload speed|projectile|melee|damage to attacks|rage on hit/i.test(
       rawMod,
     )
   ) {
@@ -76,7 +84,7 @@ function classifyModArchetype(rawMod: string): Archetype {
 }
 
 function detectDamageElement(rawMod: string): ElementTag | null {
-  if (/resistance/i.test(rawMod)) return null
+  if (/resistance/i.test(rawMod) && !/penetrates/i.test(rawMod)) return null
   if (/\bfire\b/i.test(rawMod)) return 'fire'
   if (/\bcold\b/i.test(rawMod)) return 'cold'
   if (/\blightning\b/i.test(rawMod)) return 'lightning'
@@ -85,7 +93,17 @@ function detectDamageElement(rawMod: string): ElementTag | null {
   return null
 }
 
-function computeClusterSynergy(mods: readonly string[]): {
+function scoreModValue(rawMod: string): number {
+  for (const p of HIGH_VALUE_PATTERNS) {
+    if (p.rx.test(rawMod)) return p.weight
+  }
+  return 0.65
+}
+
+function computeClusterSynergy(
+  mods: readonly string[],
+  isJewel = false,
+): {
   bonusScore: number
   badges: PriceBadge[]
 } {
@@ -113,19 +131,22 @@ function computeClusterSynergy(mods: readonly string[]): {
   let hasCritBonus = false
   let resistCount = 0
   let hasMovespeed = false
+  let usefulJewelMods = 0
 
   for (const m of mods) {
     const el = detectDamageElement(m)
     if (el) counts[el]++
 
-    // Spellcaster cluster (+to Level of [all] [Fire/Cold/Lightning/Chaos/Physical] Spell Skills)
+    if (scoreModValue(m) >= 1.35) {
+      usefulJewelMods++
+    }
+
     if (/\+\d+\s+to level of (all )?.*spell/i.test(m)) {
       hasSpellSkills = true
     } else if (/increased spell damage|increased (attack and )?cast speed|gain \d+% of damage as extra/i.test(m)) {
       spellSupportCount++
     }
 
-    // Melee cluster (+to Level of [all] Melee Skills)
     if (/\+\d+\s+to level of (all )?melee/i.test(m)) {
       hasMeleeSkills = true
     } else if (
@@ -134,7 +155,6 @@ function computeClusterSynergy(mods: readonly string[]): {
       meleeSupportCount++
     }
 
-    // Bow / Crossbow / Projectile cluster (+to Level of [all] Projectile Skills)
     if (/\+\d+\s+to level of (all )?projectile/i.test(m)) {
       hasProjSkills = true
     } else if (
@@ -145,7 +165,6 @@ function computeClusterSynergy(mods: readonly string[]): {
       projSupportCount++
     }
 
-    // Minion cluster (+to Level of [all] Minion Skills)
     if (/\+\d+\s+to level of (all )?minion/i.test(m)) {
       hasMinionSkills = true
       minionModCount++
@@ -155,7 +174,7 @@ function computeClusterSynergy(mods: readonly string[]): {
 
     if (/critical hit chance/i.test(m)) hasCritChance = true
     if (/critical damage bonus/i.test(m)) hasCritBonus = true
-    if (/resistance/i.test(m)) resistCount++
+    if (/resistance/i.test(m) && !/penetrates/i.test(m)) resistCount++
     if (/increased movement speed/i.test(m)) hasMovespeed = true
   }
 
@@ -170,6 +189,18 @@ function computeClusterSynergy(mods: readonly string[]): {
 
   let bonusScore = 0
   const badges: PriceBadge[] = []
+
+  if (isJewel) {
+    if (usefulJewelMods >= 4) {
+      bonusScore += 2.2
+      badges.push({ text: 'Jewel 4-Mod Core', tone: 'synergy' })
+    } else if (usefulJewelMods === 3) {
+      bonusScore += 1.1
+      badges.push({ text: 'Jewel 3-Mod Core', tone: 'synergy' })
+    } else if (usefulJewelMods <= 2 && mods.length >= 3) {
+      badges.push({ text: `${usefulJewelMods}/4 Useful`, tone: 'warn' })
+    }
+  }
 
   if (bestEl && bestElCount >= 2) {
     bonusScore += (bestElCount - 1) * 0.85
@@ -213,7 +244,10 @@ function computeClusterSynergy(mods: readonly string[]): {
   return { bonusScore, badges }
 }
 
-function evaluateSynergy(mods: readonly string[]): {
+function evaluateSynergy(
+  mods: readonly string[],
+  isJewel = false,
+): {
   multiplier: number
   isOffMeta: boolean
   badges: PriceBadge[]
@@ -231,7 +265,7 @@ function evaluateSynergy(mods: readonly string[]): {
     else if (arch === 'minion') minionCount++
   }
 
-  const cluster = computeClusterSynergy(mods)
+  const cluster = computeClusterSynergy(mods, isJewel)
   const activeArchetypes = [attackCount > 0, spellCount > 0, minionCount > 0].filter(Boolean).length
 
   if (activeArchetypes >= 2 && Math.max(attackCount, spellCount, minionCount) <= 1) {
@@ -257,16 +291,9 @@ function normalizeMod(text: string): string {
   return text.toLowerCase().replace(/[+-]?\d+(\.\d+)?/g, '#').replace(/\s+/g, ' ').trim()
 }
 
-function scoreModValue(rawMod: string): number {
-  for (const p of HIGH_VALUE_PATTERNS) {
-    if (p.rx.test(rawMod)) return p.weight
-  }
-  return 0.7
-}
-
-function scoreFullModSet(mods: readonly string[]): number {
+function scoreFullModSet(mods: readonly string[], isJewel = false): number {
   const base = mods.reduce((acc, m) => acc + scoreModValue(m), 0)
-  const synergyBonus = computeClusterSynergy(mods).bonusScore
+  const synergyBonus = computeClusterSynergy(mods, isJewel).bonusScore
   return base + synergyBonus
 }
 function roundPrice(value: number): number {
@@ -343,6 +370,7 @@ export function estimateSmartPrice(
   listings: readonly Listing[],
   allItemStats?: readonly StatRollInput[],
   myItemMods?: readonly string[],
+  isJewel = false,
 ): Estimate | null {
   const groups = new Map<string, Listing[]>()
   for (const l of listings) {
@@ -369,12 +397,12 @@ export function estimateSmartPrice(
 
   const myModList = myItemMods ?? []
   const myNormSet = new Set(myModList.map(normalizeMod))
-  const myTotalScore = scoreFullModSet(myModList)
-  const synergy = evaluateSynergy(myModList)
+  const myTotalScore = scoreFullModSet(myModList, isJewel)
+  const synergy = evaluateSynergy(myModList, isJewel)
 
   const analyzed = deduped.map((item) => {
     const lMods = item.mods ?? []
-    const lScore = scoreFullModSet(lMods)
+    const lScore = scoreFullModSet(lMods, isJewel)
     let extraModsScore = 0
     for (const m of lMods) {
       if (!myNormSet.has(normalizeMod(m))) {
@@ -404,20 +432,23 @@ export function estimateSmartPrice(
   })
   const pool = floorFiltered.length >= 5 ? floorFiltered : analyzed
 
+  // Jewels have 4 max mods so a smaller deltaScore already separates tiers
+  const superiorDeltaThreshold = isJewel ? 1.8 : 2.5
   const superiorPrices = pool
-    .filter((x) => x.deltaScore >= 2.5 && x.extraModsScore >= 2.5)
+    .filter((x) => x.deltaScore >= superiorDeltaThreshold && x.extraModsScore >= 2.0)
     .map((x) => x.amount)
     .sort((a, b) => a - b)
 
   let freshCount = 0
   let staleCount = 0
+  const similaritySensitivity = isJewel ? 0.55 : 0.35
   const weighted = pool.map((item) => {
     if (item.age <= 3) freshCount++
     if (item.age >= 12) staleCount++
     let similarityWeight = 1.0
     if (myModList.length > 0 && item.modCount > 0) {
       const diff = Math.abs(item.deltaScore)
-      similarityWeight = 1.25 / (1 + diff * 0.35)
+      similarityWeight = 1.25 / (1 + diff * similaritySensitivity)
     }
     return {
       value: item.amount,
