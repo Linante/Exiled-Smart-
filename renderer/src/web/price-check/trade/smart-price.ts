@@ -1,5 +1,6 @@
-/** SmartPrice v0.9: Value-aware local pricing engine with visual Synergy Badges,
- * Elemental & Combat Cluster Synergy, Unfiltered Mod Valuation, and Superior Capping.
+/** SmartPrice v1.0: Full 4-Archetype Local Pricing Engine for PoE 2
+ * Covers Bow/Crossbow (Proj Core), Spellcasters (Spell Core), Melee (Melee Core),
+ * and Minions (Minion Core), plus Elemental Synergy, Unfiltered Mod Valuation & Superior Cap.
  */
 export type Listing = {
   amount: number
@@ -49,6 +50,8 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   { rx: /to (fire|cold|lightning) resistance/i, weight: 1.75 },
   { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.6 },
   { rx: /increased spell damage/i, weight: 1.55 },
+  { rx: /damage with bow skills|projectile speed|reload speed/i, weight: 1.55 },
+  { rx: /minions deal \d+% increased damage|minions have \d+% increased/i, weight: 1.55 },
   { rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
   { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.45 },
   { rx: /to strength|to dexterity|to intelligence|to all attributes/i, weight: 1.1 },
@@ -60,7 +63,13 @@ type ElementTag = 'fire' | 'cold' | 'lightning' | 'chaos' | 'physical'
 function classifyModArchetype(rawMod: string): Archetype {
   if (/minion/i.test(rawMod)) return 'minion'
   if (/spell damage|cast speed|level of all.*spell|mana regeneration/i.test(rawMod)) return 'spell'
-  if (/attack speed|physical damage|accuracy|bow|melee|projectile attack|damage to attacks/i.test(rawMod)) return 'attack'
+  if (
+    /attack speed|physical damage|accuracy|bow|crossbow|reload speed|projectile|melee|damage to attacks/i.test(
+      rawMod,
+    )
+  ) {
+    return 'attack'
+  }
   return 'universal'
 }
 
@@ -88,9 +97,16 @@ function computeClusterSynergy(mods: readonly string[]): {
 
   let hasAllSpellSkills = false
   let spellSupportCount = 0
+
   let hasAllMeleeSkills = false
   let meleeSupportCount = 0
+
+  let hasAllProjSkills = false
+  let projSupportCount = 0
+
+  let hasAllMinionSkills = false
   let minionModCount = 0
+
   let hasCritChance = false
   let hasCritBonus = false
   let resistCount = 0
@@ -100,15 +116,34 @@ function computeClusterSynergy(mods: readonly string[]): {
     const el = detectDamageElement(m)
     if (el) counts[el]++
 
+    // Spellcaster cluster
     if (/\+\d+\s+to level of all.*spell/i.test(m)) hasAllSpellSkills = true
     else if (/increased spell damage|increased cast speed/i.test(m)) spellSupportCount++
 
+    // Melee cluster
     if (/\+\d+\s+to level of all melee/i.test(m)) hasAllMeleeSkills = true
     else if (/physical damage|increased attack speed|accuracy rating|damage to attacks/i.test(m)) {
       meleeSupportCount++
     }
 
-    if (/minion/i.test(m)) minionModCount++
+    // Bow / Crossbow / Projectile cluster
+    if (/\+\d+\s+to level of all projectile/i.test(m)) hasAllProjSkills = true
+    else if (
+      /damage with bow skills|projectile speed|reload speed|increased attack speed|damage to attacks/i.test(
+        m,
+      )
+    ) {
+      projSupportCount++
+    }
+
+    // Minion cluster
+    if (/\+\d+\s+to level of all minion/i.test(m)) {
+      hasAllMinionSkills = true
+      minionModCount++
+    } else if (/minion/i.test(m)) {
+      minionModCount++
+    }
+
     if (/critical hit chance/i.test(m)) hasCritChance = true
     if (/critical damage bonus/i.test(m)) hasCritBonus = true
     if (/resistance/i.test(m)) resistCount++
@@ -143,8 +178,13 @@ function computeClusterSynergy(mods: readonly string[]): {
     badges.push({ text: 'Melee Core', tone: 'synergy' })
   }
 
-  if (minionModCount >= 2) {
-    bonusScore += 0.75 * (minionModCount - 1)
+  if (hasAllProjSkills && projSupportCount >= 1) {
+    bonusScore += 0.85 * projSupportCount
+    badges.push({ text: 'Proj / Bow Core', tone: 'synergy' })
+  }
+
+  if ((hasAllMinionSkills && minionModCount >= 2) || minionModCount >= 2) {
+    bonusScore += 0.85 * (minionModCount - 1)
     badges.push({ text: 'Minion Core', tone: 'synergy' })
   }
 
