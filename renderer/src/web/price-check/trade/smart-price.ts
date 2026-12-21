@@ -1,6 +1,6 @@
-/** SmartPrice v1.0: Full 4-Archetype Local Pricing Engine for PoE 2
- * Covers Bow/Crossbow (Proj Core), Spellcasters (Spell Core), Melee (Melee Core),
- * and Minions (Minion Core), plus Elemental Synergy, Unfiltered Mod Valuation & Superior Cap.
+/** SmartPrice v1.1: Full PoE 2 Mod Formulation Audit & 4-Archetype Pricing Engine.
+ * Handles gloves/quivers/foci/amulets/weapons with or without "all" in +skill levels,
+ * hybrid Attack/Cast speed, and exact PoE 2 damage mod wording.
  */
 export type Listing = {
   amount: number
@@ -38,7 +38,7 @@ export type Estimate = {
 }
 
 const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
-  { rx: /\+\d+\s+to level of all/i, weight: 3.0 },
+  { rx: /\+\d+\s+to level of (all )?.*skills/i, weight: 3.0 },
   { rx: /increased movement speed/i, weight: 2.5 },
   { rx: /\+\d+\s+to spirit/i, weight: 2.4 },
   { rx: /to chaos resistance/i, weight: 2.2 },
@@ -46,11 +46,11 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   { rx: /increased rarity of items found/i, weight: 2.0 },
   { rx: /gain \d+% of damage as extra/i, weight: 2.0 },
   { rx: /critical hit chance|critical damage bonus/i, weight: 1.9 },
-  { rx: /increased attack speed|increased cast speed/i, weight: 1.8 },
+  { rx: /increased (attack and cast|attack|cast) speed/i, weight: 1.8 },
   { rx: /to (fire|cold|lightning) resistance/i, weight: 1.75 },
   { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.6 },
   { rx: /increased spell damage/i, weight: 1.55 },
-  { rx: /damage with bow skills|projectile speed|reload speed/i, weight: 1.55 },
+  { rx: /damage with bow skills|projectile speed|reload speed|arrows pierce/i, weight: 1.55 },
   { rx: /minions deal \d+% increased damage|minions have \d+% increased/i, weight: 1.55 },
   { rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
   { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.45 },
@@ -62,7 +62,9 @@ type ElementTag = 'fire' | 'cold' | 'lightning' | 'chaos' | 'physical'
 
 function classifyModArchetype(rawMod: string): Archetype {
   if (/minion/i.test(rawMod)) return 'minion'
-  if (/spell damage|cast speed|level of all.*spell|mana regeneration/i.test(rawMod)) return 'spell'
+  // Hybrid attack & cast speed fits both archetypes without triggering a conflict
+  if (/increased attack and cast speed/i.test(rawMod)) return 'universal'
+  if (/spell damage|cast speed|level of (all )?.*spell|mana regeneration/i.test(rawMod)) return 'spell'
   if (
     /attack speed|physical damage|accuracy|bow|crossbow|reload speed|projectile|melee|damage to attacks/i.test(
       rawMod,
@@ -95,16 +97,16 @@ function computeClusterSynergy(mods: readonly string[]): {
     physical: 0,
   }
 
-  let hasAllSpellSkills = false
+  let hasSpellSkills = false
   let spellSupportCount = 0
 
-  let hasAllMeleeSkills = false
+  let hasMeleeSkills = false
   let meleeSupportCount = 0
 
-  let hasAllProjSkills = false
+  let hasProjSkills = false
   let projSupportCount = 0
 
-  let hasAllMinionSkills = false
+  let hasMinionSkills = false
   let minionModCount = 0
 
   let hasCritChance = false
@@ -116,29 +118,36 @@ function computeClusterSynergy(mods: readonly string[]): {
     const el = detectDamageElement(m)
     if (el) counts[el]++
 
-    // Spellcaster cluster
-    if (/\+\d+\s+to level of all.*spell/i.test(m)) hasAllSpellSkills = true
-    else if (/increased spell damage|increased cast speed/i.test(m)) spellSupportCount++
+    // Spellcaster cluster (+to Level of [all] [Fire/Cold/Lightning/Chaos/Physical] Spell Skills)
+    if (/\+\d+\s+to level of (all )?.*spell/i.test(m)) {
+      hasSpellSkills = true
+    } else if (/increased spell damage|increased (attack and )?cast speed|gain \d+% of damage as extra/i.test(m)) {
+      spellSupportCount++
+    }
 
-    // Melee cluster
-    if (/\+\d+\s+to level of all melee/i.test(m)) hasAllMeleeSkills = true
-    else if (/physical damage|increased attack speed|accuracy rating|damage to attacks/i.test(m)) {
+    // Melee cluster (+to Level of [all] Melee Skills)
+    if (/\+\d+\s+to level of (all )?melee/i.test(m)) {
+      hasMeleeSkills = true
+    } else if (
+      /physical damage|increased attack( and cast)? speed|accuracy|damage to attacks|melee damage/i.test(m)
+    ) {
       meleeSupportCount++
     }
 
-    // Bow / Crossbow / Projectile cluster
-    if (/\+\d+\s+to level of all projectile/i.test(m)) hasAllProjSkills = true
-    else if (
-      /damage with bow skills|projectile speed|reload speed|increased attack speed|damage to attacks/i.test(
+    // Bow / Crossbow / Projectile cluster (+to Level of [all] Projectile Skills)
+    if (/\+\d+\s+to level of (all )?projectile/i.test(m)) {
+      hasProjSkills = true
+    } else if (
+      /damage with bow skills|projectile speed|reload speed|arrows pierce|increased attack( and cast)? speed|damage to attacks/i.test(
         m,
       )
     ) {
       projSupportCount++
     }
 
-    // Minion cluster
-    if (/\+\d+\s+to level of all minion/i.test(m)) {
-      hasAllMinionSkills = true
+    // Minion cluster (+to Level of [all] Minion Skills)
+    if (/\+\d+\s+to level of (all )?minion/i.test(m)) {
+      hasMinionSkills = true
       minionModCount++
     } else if (/minion/i.test(m)) {
       minionModCount++
@@ -168,22 +177,22 @@ function computeClusterSynergy(mods: readonly string[]): {
     badges.push({ text: `${elName} Synergy`, tone: 'synergy' })
   }
 
-  if (hasAllSpellSkills && spellSupportCount >= 1) {
+  if (hasSpellSkills && spellSupportCount >= 1) {
     bonusScore += 0.85 * spellSupportCount
     badges.push({ text: 'Spell Core', tone: 'synergy' })
   }
 
-  if (hasAllMeleeSkills && meleeSupportCount >= 1) {
+  if (hasMeleeSkills && meleeSupportCount >= 1) {
     bonusScore += 0.85 * meleeSupportCount
     badges.push({ text: 'Melee Core', tone: 'synergy' })
   }
 
-  if (hasAllProjSkills && projSupportCount >= 1) {
+  if (hasProjSkills && projSupportCount >= 1) {
     bonusScore += 0.85 * projSupportCount
     badges.push({ text: 'Proj / Bow Core', tone: 'synergy' })
   }
 
-  if ((hasAllMinionSkills && minionModCount >= 2) || minionModCount >= 2) {
+  if ((hasMinionSkills && minionModCount >= 2) || minionModCount >= 2) {
     bonusScore += 0.85 * (minionModCount - 1)
     badges.push({ text: 'Minion Core', tone: 'synergy' })
   }
