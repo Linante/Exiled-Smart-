@@ -280,7 +280,7 @@ export default defineComponent({
         if (!searchResult.value || error.value) return null;
         const isJewel = props.item.category === ItemCategory.Jewel;
         const myMods = props.stats
-          .filter((s) => !(props.item.isCorrupted && s.type === "implicit"))
+          .filter((s) => !(props.item.isCorrupted && s.tag === "implicit"))
           .map((s) => s.text)
           .filter(Boolean);
 
