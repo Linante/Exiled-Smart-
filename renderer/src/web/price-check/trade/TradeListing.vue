@@ -69,16 +69,31 @@
         </tbody>
       </table>
 
-      <!-- Smart Price: processed locally from EE2 fetched offers; no extra API calls -->
+      <!-- Smart Value v0.3 -->
       <section v-if="list && smartPrice" class="mt-2 rounded border border-green-700 bg-gray-900 p-2 text-sm">
-        <div class="font-semibold text-green-300">Smart Price ({{ smartPrice.confidence }} confidence)</div>
-        <div>Quick: {{ smartPrice.quick }} {{ smartPrice.currency }}</div>
-        <div><strong>Suggested: {{ smartPrice.recommended }} {{ smartPrice.currency }}</strong></div>
-        <div>Try: {{ smartPrice.ambitious }} {{ smartPrice.currency }}</div>
-        <div class="text-xs text-gray-400">Based on {{ smartPrice.count }} listings; {{ smartPrice.excluded }} excluded. Asking prices, not completed sales.</div>
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-green-300">Smart Value ({{ smartPrice.confidence.toUpperCase() }})</span>
+          <span class="text-xs text-gray-300">Liquidity: <strong>{{ smartPrice.liquidity }}</strong> · {{ smartPrice.rollTier }}</span>
+        </div>
+        <div class="mt-1 grid grid-cols-3 gap-1 text-center">
+          <div class="rounded bg-gray-800 p-1">
+            <div class="text-xs text-gray-400">Quick</div>
+            <div class="font-semibold text-gray-200">{{ smartPrice.quick }} {{ smartPrice.currency }}</div>
+          </div>
+          <div class="rounded border border-green-600 bg-gray-800 p-1">
+            <div class="text-xs text-green-300">Suggested</div>
+            <div class="font-bold text-white">{{ smartPrice.recommended }} {{ smartPrice.currency }}</div>
+          </div>
+          <div class="rounded bg-gray-800 p-1">
+            <div class="text-xs text-gray-400">Try</div>
+            <div class="font-semibold text-gray-200">{{ smartPrice.ambitious }} {{ smartPrice.currency }}</div>
+          </div>
+        </div>
+        <div class="mt-1 text-xs text-amber-300">{{ smartPrice.advice }}</div>
+        <div class="text-xs text-gray-400">Sample: {{ smartPrice.count }} valid ({{ smartPrice.excluded }} filtered) · Asking prices</div>
       </section>
       <div v-else-if="list && groupedResults.some(Boolean)" class="mt-2 text-xs text-gray-400">
-        Smart Price unavailable: fewer than 5 comparable sellers in one currency.
+        Smart Value unavailable: fewer than 5 comparable sellers in one currency.
       </div>
 
       <!-- LIKELY PRICE FIXED -->
@@ -228,14 +243,45 @@ export default defineComponent({
       list: searchResult,
       smartPrice: computed(() => {
         if (!searchResult.value || error.value) return null;
+        const myMods = props.stats.map((s) => s.text).filter(Boolean);
+
         return estimateSmartPrice(
           groupedResults.value
             .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r.isMine && !r.gone)
-            .map((r) => ({
-              amount: r.priceAmount,
-              currency: r.priceCurrency,
-              account: r.accountName,
-            })),
+            .map((r) => {
+              const raw = r as unknown as {
+                listedAt?: string;
+                explicitMods?: string[];
+                implicitMods?: string[];
+                enchantMods?: string[];
+                desecratedMods?: string[];
+                item?: {
+                  explicitMods?: string[];
+                  implicitMods?: string[];
+                  enchantMods?: string[];
+                  desecratedMods?: string[];
+                };
+              };
+              return {
+                amount: r.priceAmount,
+                currency: r.priceCurrency,
+                account: r.accountName,
+                indexed: raw.listedAt,
+                mods: [
+                  ...(raw.implicitMods ?? raw.item?.implicitMods ?? []),
+                  ...(raw.explicitMods ?? raw.item?.explicitMods ?? []),
+                  ...(raw.enchantMods ?? raw.item?.enchantMods ?? []),
+                  ...(raw.desecratedMods ?? raw.item?.desecratedMods ?? []),
+                ],
+              };
+            }),
+          props.stats.map((s) => ({
+            value: s.roll?.value,
+            min: s.roll?.min,
+            max: s.roll?.max,
+            disabled: s.disabled,
+          })),
+          myMods,
         );
       }),
       groupedResults: computed(() => {
