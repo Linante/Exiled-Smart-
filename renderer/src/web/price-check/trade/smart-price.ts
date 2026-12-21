@@ -1,6 +1,5 @@
-/** SmartPrice v0.8: Value-aware local pricing engine with Elemental & Combat Cluster Synergy
- * (amulet/wand +Spell skills + Spell dmg/Cast speed, +Melee skills + Phys/Attack mods,
- * plus single-element matching). Zero extra network requests.
+/** SmartPrice v0.9: Value-aware local pricing engine with visual Synergy Badges,
+ * Elemental & Combat Cluster Synergy, Unfiltered Mod Valuation, and Superior Capping.
  */
 export type Listing = {
   amount: number
@@ -17,6 +16,11 @@ export type StatRollInput = {
   disabled?: boolean
 }
 
+export type PriceBadge = {
+  text: string
+  tone: 'synergy' | 'good' | 'warn'
+}
+
 export type Estimate = {
   currency: string
   count: number
@@ -28,6 +32,7 @@ export type Estimate = {
   liquidity: 'High' | 'Moderate' | 'Low'
   rollTier: string
   cappedBySuperior: boolean
+  badges: PriceBadge[]
   advice: string
 }
 
@@ -71,7 +76,7 @@ function detectDamageElement(rawMod: string): ElementTag | null {
 
 function computeClusterSynergy(mods: readonly string[]): {
   bonusScore: number
-  label: string
+  badges: PriceBadge[]
 } {
   const counts: Record<ElementTag, number> = {
     fire: 0,
@@ -85,6 +90,11 @@ function computeClusterSynergy(mods: readonly string[]): {
   let spellSupportCount = 0
   let hasAllMeleeSkills = false
   let meleeSupportCount = 0
+  let minionModCount = 0
+  let hasCritChance = false
+  let hasCritBonus = false
+  let resistCount = 0
+  let hasMovespeed = false
 
   for (const m of mods) {
     const el = detectDamageElement(m)
@@ -97,6 +107,12 @@ function computeClusterSynergy(mods: readonly string[]): {
     else if (/physical damage|increased attack speed|accuracy rating|damage to attacks/i.test(m)) {
       meleeSupportCount++
     }
+
+    if (/minion/i.test(m)) minionModCount++
+    if (/critical hit chance/i.test(m)) hasCritChance = true
+    if (/critical damage bonus/i.test(m)) hasCritBonus = true
+    if (/resistance/i.test(m)) resistCount++
+    if (/increased movement speed/i.test(m)) hasMovespeed = true
   }
 
   let bestEl: ElementTag | null = null
@@ -109,35 +125,51 @@ function computeClusterSynergy(mods: readonly string[]): {
   }
 
   let bonusScore = 0
-  const tags: string[] = []
+  const badges: PriceBadge[] = []
 
   if (bestEl && bestElCount >= 2) {
     bonusScore += (bestElCount - 1) * 0.85
-    tags.push(bestEl[0].toUpperCase() + bestEl.slice(1))
+    const elName = bestEl[0].toUpperCase() + bestEl.slice(1)
+    badges.push({ text: `${elName} Synergy`, tone: 'synergy' })
   }
 
   if (hasAllSpellSkills && spellSupportCount >= 1) {
     bonusScore += 0.85 * spellSupportCount
-    tags.push('Spell')
+    badges.push({ text: 'Spell Core', tone: 'synergy' })
   }
 
   if (hasAllMeleeSkills && meleeSupportCount >= 1) {
     bonusScore += 0.85 * meleeSupportCount
-    tags.push('Melee')
+    badges.push({ text: 'Melee Core', tone: 'synergy' })
   }
 
-  return {
-    bonusScore,
-    label: tags.length > 0 ? `${tags.join(' + ')} synergy` : '',
+  if (minionModCount >= 2) {
+    bonusScore += 0.75 * (minionModCount - 1)
+    badges.push({ text: 'Minion Core', tone: 'synergy' })
   }
+
+  if (hasCritChance && hasCritBonus) {
+    bonusScore += 0.75
+    badges.push({ text: 'Crit Pair', tone: 'synergy' })
+  }
+
+  if (resistCount >= 2) {
+    badges.push({ text: `${resistCount}x Resists`, tone: 'good' })
+  }
+
+  if (hasMovespeed) {
+    badges.push({ text: 'Movespeed', tone: 'good' })
+  }
+
+  return { bonusScore, badges }
 }
 
 function evaluateSynergy(mods: readonly string[]): {
   multiplier: number
   isOffMeta: boolean
-  label: string
+  badges: PriceBadge[]
 } {
-  if (mods.length === 0) return { multiplier: 1, isOffMeta: false, label: '' }
+  if (mods.length === 0) return { multiplier: 1, isOffMeta: false, badges: [] }
 
   let attackCount = 0
   let spellCount = 0
@@ -157,7 +189,7 @@ function evaluateSynergy(mods: readonly string[]): {
     return {
       multiplier: 0.88,
       isOffMeta: true,
-      label: 'Mixed archetypes',
+      badges: [...cluster.badges, { text: 'Mixed Archetypes', tone: 'warn' }],
     }
   }
 
@@ -165,11 +197,11 @@ function evaluateSynergy(mods: readonly string[]): {
     return {
       multiplier: 1.05,
       isOffMeta: false,
-      label: cluster.label,
+      badges: cluster.badges,
     }
   }
 
-  return { multiplier: 1, isOffMeta: false, label: '' }
+  return { multiplier: 1, isOffMeta: false, badges: cluster.badges }
 }
 
 function normalizeMod(text: string): string {
@@ -373,6 +405,14 @@ export function estimateSmartPrice(
     }
   }
 
+  const badges: PriceBadge[] = [...synergy.badges]
+  if (cappedBySuperior) {
+    badges.push({ text: 'Price Capped', tone: 'warn' })
+  }
+  if (priceFixedCount > 0) {
+    badges.push({ text: `-${priceFixedCount} Bait`, tone: 'warn' })
+  }
+
   const freshShare = freshCount / pool.length
   const liquidity: 'High' | 'Moderate' | 'Low' =
     isSlowMarket
@@ -405,8 +445,6 @@ export function estimateSmartPrice(
     advice = 'Wide mod/price spread: price near Quick for faster sale.'
   }
 
-  const rollTierDisplay = synergy.label ? `${rollInfo.label} · ${synergy.label}` : rollInfo.label
-
   return {
     currency: group[0],
     count: pool.length,
@@ -416,8 +454,9 @@ export function estimateSmartPrice(
     ambitious,
     confidence,
     liquidity,
-    rollTier: rollTierDisplay,
+    rollTier: rollInfo.label,
     cappedBySuperior,
+    badges,
     advice,
   }
 }
