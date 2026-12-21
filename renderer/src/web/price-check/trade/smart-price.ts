@@ -1,5 +1,5 @@
-/** SmartPrice v1.4: Full PoE 2 Pricing Engine with Unmatched Power Premium,
- * Whole-Number Divine Rounding, Interactive Tooltips, and 4-Archetype Synergy.
+/** SmartPrice v1.5: Full PoE 2 Pricing Engine with Template-Aware Regex (# and digits),
+ * Unmatched Power Premium, Whole-Number Divine Rounding, and 4-Archetype Synergy.
  */
 export type Listing = {
   amount: number;
@@ -40,13 +40,13 @@ export type Estimate = {
 };
 
 const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
-  { rx: /\+\d+\s+to level of (all )?.*skills/i, weight: 3.0 },
+  { rx: /\+?[\d#]+\s+to level of (all )?.*skills/i, weight: 3.0 },
   { rx: /increased movement speed/i, weight: 2.5 },
-  { rx: /\+\d+\s+to spirit/i, weight: 2.4 },
+  { rx: /\+?[\d#]+\s+to spirit/i, weight: 2.4 },
   { rx: /to chaos resistance/i, weight: 2.2 },
   { rx: /to all elemental resistances/i, weight: 2.0 },
   { rx: /increased rarity of items found/i, weight: 2.0 },
-  { rx: /gain \d+% of damage as extra/i, weight: 2.0 },
+  { rx: /gain [\d#]+% of damage as extra/i, weight: 2.0 },
   { rx: /critical hit chance|critical damage bonus/i, weight: 1.9 },
   { rx: /increased (attack and cast|attack|cast) speed/i, weight: 1.8 },
   { rx: /to (fire|cold|lightning) resistance/i, weight: 1.75 },
@@ -55,17 +55,17 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
     weight: 1.7,
   },
   {
-    rx: /penetrates \d+% (fire|cold|lightning|elemental) resistance/i,
+    rx: /penetrates [\d#]+% (fire|cold|lightning|elemental) resistance/i,
     weight: 1.85,
   },
-  { rx: /gain \d+ rage on hit|maximum rage/i, weight: 1.8 },
+  { rx: /gain [\d#]+ rage on hit|maximum rage/i, weight: 1.8 },
   { rx: /increased spell damage/i, weight: 1.6 },
   {
     rx: /damage with bow skills|projectile speed|reload speed|arrows pierce/i,
     weight: 1.6,
   },
   {
-    rx: /minions deal \d+% increased damage|minions have \d+% increased/i,
+    rx: /minions deal [\d#]+% increased damage|minions have [\d#]+% increased/i,
     weight: 1.6,
   },
   {
@@ -78,7 +78,7 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   },
   { rx: /increased (ailment|freeze|shock|ignite) magnitude/i, weight: 1.5 },
   {
-    rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i,
+    rx: /adds [\d#]+ to [\d#]+ (fire|cold|lightning|chaos|physical) damage/i,
     weight: 1.5,
   },
   { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
@@ -86,7 +86,7 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
     rx: /increased block chance|increased maximum mana|mana regeneration rate/i,
     weight: 1.45,
   },
-  { rx: /recover \d+% of (life|mana) on kill/i, weight: 1.4 },
+  { rx: /recover [\d#]+% of (life|mana) on kill/i, weight: 1.4 },
   {
     rx: /to strength|to dexterity|to intelligence|to all attributes/i,
     weight: 1.15,
@@ -168,17 +168,17 @@ function computeClusterSynergy(
       jewelGoodMods.push(m);
     }
 
-    if (/\+\d+\s+to level of (all )?.*spell/i.test(m)) {
+    if (/\+?[\d#]+\s+to level of (all )?.*spell/i.test(m)) {
       spellSkillsMods.push(m);
     } else if (
-      /increased spell damage|increased (attack and )?cast speed|gain \d+% of damage as extra/i.test(
+      /increased spell damage|increased (attack and )?cast speed|gain [\d#]+% of damage as extra/i.test(
         m,
       )
     ) {
       spellSupportMods.push(m);
     }
 
-    if (/\+\d+\s+to level of (all )?melee/i.test(m)) {
+    if (/\+?[\d#]+\s+to level of (all )?melee/i.test(m)) {
       meleeSkillsMods.push(m);
     } else if (
       /physical damage|increased attack( and cast)? speed|accuracy|damage to attacks|melee damage/i.test(
@@ -188,7 +188,7 @@ function computeClusterSynergy(
       meleeSupportMods.push(m);
     }
 
-    if (/\+\d+\s+to level of (all )?projectile/i.test(m)) {
+    if (/\+?[\d#]+\s+to level of (all )?projectile/i.test(m)) {
       projSkillsMods.push(m);
     } else if (
       /damage with bow skills|projectile speed|reload speed|arrows pierce|increased attack( and cast)? speed|damage to attacks/i.test(
