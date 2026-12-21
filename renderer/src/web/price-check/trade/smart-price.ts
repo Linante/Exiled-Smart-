@@ -1,5 +1,6 @@
-/** SmartPrice v0.4: Value-aware local pricing engine with Unfiltered Mod Valuation,
- * Superior-Item Capping, Anti-Synergy (Brick) Detection, and Stale Market Penalty.
+/** SmartPrice v0.6: Smooth, stable local pricing engine.
+ * Eliminates erratic price jumps when toggling search filters by anchoring
+ * item power to full parsed item mods and using continuous similarity weights.
  */
 export type Listing = {
   amount: number
@@ -56,10 +57,10 @@ function classifyModArchetype(rawMod: string): Archetype {
 
 function evaluateSynergy(mods: readonly string[]): {
   multiplier: number
-  isBricked: boolean
+  isOffMeta: boolean
   label: string
 } {
-  if (mods.length === 0) return { multiplier: 1, isBricked: false, label: '' }
+  if (mods.length === 0) return { multiplier: 1, isOffMeta: false, label: '' }
 
   let attackCount = 0
   let spellCount = 0
@@ -76,21 +77,13 @@ function evaluateSynergy(mods: readonly string[]): {
 
   if (activeArchetypes >= 2 && Math.max(attackCount, spellCount, minionCount) <= 1) {
     return {
-      multiplier: 0.55,
-      isBricked: true,
-      label: 'Anti-synergy mix',
+      multiplier: 0.88,
+      isOffMeta: true,
+      label: 'Mixed archetypes',
     }
   }
 
-  if (activeArchetypes >= 2) {
-    return {
-      multiplier: 0.78,
-      isBricked: false,
-      label: 'Mixed stats',
-    }
-  }
-
-  return { multiplier: 1, isBricked: false, label: '' }
+  return { multiplier: 1, isOffMeta: false, label: '' }
 }
 
 function normalizeMod(text: string): string {
@@ -118,12 +111,12 @@ function getAgeHours(indexed?: string): number {
 }
 
 function getTimeWeight(ageHours: number): number {
-  if (ageHours <= 1) return 1.35
-  if (ageHours <= 3) return 1.15
+  if (ageHours <= 1) return 1.25
+  if (ageHours <= 3) return 1.1
   if (ageHours <= 12) return 0.95
-  if (ageHours <= 24) return 0.65
-  if (ageHours <= 48) return 0.4
-  return 0.25
+  if (ageHours <= 24) return 0.75
+  if (ageHours <= 48) return 0.55
+  return 0.4
 }
 
 function weightedPercentile(
@@ -156,7 +149,6 @@ function computeRollQuality(stats?: readonly StatRollInput[]): {
   if (!stats || stats.length === 0) return { multiplier: 1, label: 'Standard' }
   const ratios: number[] = []
   for (const s of stats) {
-    if (s.disabled) continue
     if (
       typeof s.value === 'number' &&
       typeof s.min === 'number' &&
@@ -169,14 +161,14 @@ function computeRollQuality(stats?: readonly StatRollInput[]): {
   }
   if (ratios.length === 0) return { multiplier: 1, label: 'Standard' }
   const avg = ratios.reduce((a, b) => a + b, 0) / ratios.length
-  if (avg >= 0.85) return { multiplier: 1.1, label: `Top rolls (${Math.round(avg * 100)}%)` }
-  if (avg >= 0.65) return { multiplier: 1.04, label: `Above avg (${Math.round(avg * 100)}%)` }
-  if (avg <= 0.25) return { multiplier: 0.92, label: `Low rolls (${Math.round(avg * 100)}%)` }
+  if (avg >= 0.85) return { multiplier: 1.08, label: `Top rolls (${Math.round(avg * 100)}%)` }
+  if (avg >= 0.65) return { multiplier: 1.03, label: `Above avg (${Math.round(avg * 100)}%)` }
+  if (avg <= 0.25) return { multiplier: 0.94, label: `Low rolls (${Math.round(avg * 100)}%)` }
   return { multiplier: 1, label: `Average (${Math.round(avg * 100)}%)` }
 }
 export function estimateSmartPrice(
   listings: readonly Listing[],
-  activeStats?: readonly StatRollInput[],
+  allItemStats?: readonly StatRollInput[],
   myItemMods?: readonly string[],
 ): Estimate | null {
   const groups = new Map<string, Listing[]>()
@@ -230,7 +222,7 @@ export function estimateSmartPrice(
   const anchor = analyzed[anchorIdx]
   let priceFixedCount = 0
   const floorFiltered = analyzed.filter((item, idx) => {
-    const isMuchCheaper = item.amount < anchor.amount * 0.48
+    const isMuchCheaper = item.amount < anchor.amount * 0.45
     const notWeakerMods = item.deltaScore >= -1.0
     const isStale = item.age >= 2
     const isBait = idx < 3 && isMuchCheaper && notWeakerMods && isStale
@@ -240,7 +232,7 @@ export function estimateSmartPrice(
   const pool = floorFiltered.length >= 5 ? floorFiltered : analyzed
 
   const superiorPrices = pool
-    .filter((x) => x.deltaScore >= 1.8 && x.extraModsScore >= 2.2)
+    .filter((x) => x.deltaScore >= 2.5 && x.extraModsScore >= 2.5)
     .map((x) => x.amount)
     .sort((a, b) => a - b)
 
@@ -252,9 +244,7 @@ export function estimateSmartPrice(
     let similarityWeight = 1.0
     if (myModList.length > 0 && item.modCount > 0) {
       const diff = Math.abs(item.deltaScore)
-      if (diff <= 1.2) similarityWeight = 1.6
-      else if (diff <= 2.8) similarityWeight = 0.85
-      else similarityWeight = 0.35
+      similarityWeight = 1.25 / (1 + diff * 0.35)
     }
     return {
       value: item.amount,
@@ -262,36 +252,38 @@ export function estimateSmartPrice(
     }
   })
 
-  const rollInfo = computeRollQuality(activeStats)
-  const isDeadMarket = freshCount === 0 && staleCount / pool.length >= 0.8
-  const marketMultiplier = isDeadMarket ? 0.7 : 1.0
-  const combinedMultiplier = rollInfo.multiplier * synergy.multiplier * marketMultiplier
-
   const p25 = weightedPercentile(weighted, 0.25)
   const p50 = weightedPercentile(weighted, 0.5)
   const p75 = weightedPercentile(weighted, 0.75)
 
+  const spreadRatio = p50 > 0 ? (p75 - p25) / p50 : 1
+  const isSlowMarket = freshCount === 0 && staleCount / pool.length >= 0.8
+  const isUndercutStale = isSlowMarket && spreadRatio > 0.4
+
+  const rollInfo = computeRollQuality(allItemStats)
+  const marketMultiplier = isUndercutStale ? 0.92 : 1.0
+  const combinedMultiplier = rollInfo.multiplier * synergy.multiplier * marketMultiplier
+
   let quick = roundPrice(p25 * Math.min(1.02, combinedMultiplier))
   let recommended = roundPrice(p50 * combinedMultiplier)
   let ambitious = roundPrice(
-    p75 * (combinedMultiplier >= 1 ? combinedMultiplier : Math.max(0.75, combinedMultiplier)),
+    p75 * (combinedMultiplier >= 1 ? combinedMultiplier : Math.max(0.9, combinedMultiplier)),
   )
 
   let cappedBySuperior = false
-  if (superiorPrices.length >= 2) {
+  if (superiorPrices.length >= 3) {
     const superiorFloor = superiorPrices[Math.floor(superiorPrices.length * 0.25)]
     if (recommended >= superiorFloor) {
       cappedBySuperior = true
-      recommended = roundPrice(superiorFloor * 0.92)
-      quick = Math.min(quick, roundPrice(recommended * 0.85))
-      ambitious = Math.min(ambitious, roundPrice(superiorFloor * 0.98))
+      recommended = roundPrice(superiorFloor * 0.95)
+      quick = Math.min(quick, roundPrice(recommended * 0.88))
+      ambitious = Math.min(ambitious, roundPrice(superiorFloor * 0.99))
     }
   }
 
-  const spreadRatio = p50 > 0 ? (p75 - p25) / p50 : 1
   const freshShare = freshCount / pool.length
   const liquidity: 'High' | 'Moderate' | 'Low' =
-    isDeadMarket || synergy.isBricked
+    isSlowMarket
       ? 'Low'
       : spreadRatio <= 0.35 && freshShare >= 0.3
         ? 'High'
@@ -300,7 +292,7 @@ export function estimateSmartPrice(
           : 'Low'
 
   const confidence: 'low' | 'medium' | 'high' =
-    synergy.isBricked || isDeadMarket
+    isUndercutStale
       ? 'low'
       : pool.length >= 14 && liquidity === 'High'
         ? 'high'
@@ -309,12 +301,12 @@ export function estimateSmartPrice(
           : 'low'
 
   let advice = 'Balanced against comparable mod tiers.'
-  if (synergy.isBricked) {
-    advice = 'Anti-synergy mod mix (bricked combo): price discounted; hard to sell.'
-  } else if (isDeadMarket) {
-    advice = 'Stale market (no recent listings): price near Quick to move.'
-  } else if (cappedBySuperior) {
+  if (cappedBySuperior) {
     advice = 'Capped below listings with stronger unfiltered mods.'
+  } else if (isUndercutStale) {
+    advice = 'Slow market with wide undercut spread; price near Quick for faster sale.'
+  } else if (synergy.isOffMeta) {
+    advice = 'Mixed stat archetypes: check niche demand before pricing high.'
   } else if (priceFixedCount > 0) {
     advice = `Filtered ${priceFixedCount} stale lowball/price-fix offer(s).`
   } else if (liquidity === 'Low') {
