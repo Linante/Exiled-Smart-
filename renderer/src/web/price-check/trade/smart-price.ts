@@ -1,5 +1,5 @@
-/** SmartPrice v1.2: Full PoE 2 Pricing Engine with Non-Corrupted Implicit Support
- * and Dedicated Jewel Evaluator (3-Mod / 4-Mod Core detection + Jewel-specific mod weights).
+/** SmartPrice v1.3: Full PoE 2 Pricing Engine with Interactive Hover Tooltips,
+ * Defense Core Synergy, and 4-Archetype Mod Valuation.
  */
 export type Listing = {
   amount: number;
@@ -19,6 +19,7 @@ export type StatRollInput = {
 export type PriceBadge = {
   text: string;
   tone: "synergy" | "good" | "warn";
+  tooltip: string;
 };
 
 export type Estimate = {
@@ -29,7 +30,9 @@ export type Estimate = {
   recommended: number;
   ambitious: number;
   confidence: "low" | "medium" | "high";
+  confidenceTip: string;
   liquidity: "High" | "Moderate" | "Low";
+  liquidityTip: string;
   rollTier: string;
   cappedBySuperior: boolean;
   badges: PriceBadge[];
@@ -47,20 +50,47 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   { rx: /critical hit chance|critical damage bonus/i, weight: 1.9 },
   { rx: /increased (attack and cast|attack|cast) speed/i, weight: 1.8 },
   { rx: /to (fire|cold|lightning) resistance/i, weight: 1.75 },
-  { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.7 },
-  { rx: /penetrates \d+% (fire|cold|lightning|elemental) resistance/i, weight: 1.85 },
+  {
+    rx: /maximum life|maximum energy shield|increased energy shield/i,
+    weight: 1.7,
+  },
+  {
+    rx: /penetrates \d+% (fire|cold|lightning|elemental) resistance/i,
+    weight: 1.85,
+  },
   { rx: /gain \d+ rage on hit|maximum rage/i, weight: 1.8 },
   { rx: /increased spell damage/i, weight: 1.6 },
-  { rx: /damage with bow skills|projectile speed|reload speed|arrows pierce/i, weight: 1.6 },
-  { rx: /minions deal \d+% increased damage|minions have \d+% increased/i, weight: 1.6 },
-  { rx: /faster start of energy shield recharge|energy shield recharge rate/i, weight: 1.55 },
-  { rx: /increased (projectile|area|elemental|melee) damage/i, weight: 1.55 },
+  {
+    rx: /damage with bow skills|projectile speed|reload speed|arrows pierce/i,
+    weight: 1.6,
+  },
+  {
+    rx: /minions deal \d+% increased damage|minions have \d+% increased/i,
+    weight: 1.6,
+  },
+  {
+    rx: /faster start of energy shield recharge|energy shield recharge rate/i,
+    weight: 1.55,
+  },
+  {
+    rx: /increased (projectile|area|elemental|melee) damage/i,
+    weight: 1.55,
+  },
   { rx: /increased (ailment|freeze|shock|ignite) magnitude/i, weight: 1.5 },
-  { rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
+  {
+    rx: /adds \d+ to \d+ (fire|cold|lightning|chaos|physical) damage/i,
+    weight: 1.5,
+  },
   { rx: /increased (fire|cold|lightning|chaos|physical) damage/i, weight: 1.5 },
-  { rx: /increased block chance|increased maximum mana|mana regeneration rate/i, weight: 1.45 },
+  {
+    rx: /increased block chance|increased maximum mana|mana regeneration rate/i,
+    weight: 1.45,
+  },
   { rx: /recover \d+% of (life|mana) on kill/i, weight: 1.4 },
-  { rx: /to strength|to dexterity|to intelligence|to all attributes/i, weight: 1.15 },
+  {
+    rx: /to strength|to dexterity|to intelligence|to all attributes/i,
+    weight: 1.15,
+  },
 ];
 
 type Archetype = "attack" | "spell" | "minion" | "universal";
@@ -102,7 +132,6 @@ function scoreModValue(rawMod: string): number {
   }
   return 0.65;
 }
-
 function computeClusterSynergy(
   mods: readonly string[],
   isJewel = false,
@@ -110,88 +139,95 @@ function computeClusterSynergy(
   bonusScore: number;
   badges: PriceBadge[];
 } {
-  const counts: Record<ElementTag, number> = {
-    fire: 0,
-    cold: 0,
-    lightning: 0,
-    chaos: 0,
-    physical: 0,
+  const elMods: Record<ElementTag, string[]> = {
+    fire: [],
+    cold: [],
+    lightning: [],
+    chaos: [],
+    physical: [],
   };
 
-  let hasSpellSkills = false;
-  let spellSupportCount = 0;
-
-  let hasMeleeSkills = false;
-  let meleeSupportCount = 0;
-
-  let hasProjSkills = false;
-  let projSupportCount = 0;
-
-  let hasMinionSkills = false;
-  let minionModCount = 0;
-
-  let hasCritChance = false;
-  let hasCritBonus = false;
-  let resistCount = 0;
-  let hasMovespeed = false;
-  let usefulJewelMods = 0;
+  const spellSkillsMods: string[] = [];
+  const spellSupportMods: string[] = [];
+  const meleeSkillsMods: string[] = [];
+  const meleeSupportMods: string[] = [];
+  const projSkillsMods: string[] = [];
+  const projSupportMods: string[] = [];
+  const minionMods: string[] = [];
+  const critMods: string[] = [];
+  const resistMods: string[] = [];
+  const defenseMods: string[] = [];
+  const movespeedMods: string[] = [];
+  const jewelGoodMods: string[] = [];
 
   for (const m of mods) {
     const el = detectDamageElement(m);
-    if (el) counts[el]++;
+    if (el) elMods[el].push(m);
 
     if (scoreModValue(m) >= 1.35) {
-      usefulJewelMods++;
+      jewelGoodMods.push(m);
     }
 
     if (/\+\d+\s+to level of (all )?.*spell/i.test(m)) {
-      hasSpellSkills = true;
+      spellSkillsMods.push(m);
     } else if (
       /increased spell damage|increased (attack and )?cast speed|gain \d+% of damage as extra/i.test(
         m,
       )
     ) {
-      spellSupportCount++;
+      spellSupportMods.push(m);
     }
 
     if (/\+\d+\s+to level of (all )?melee/i.test(m)) {
-      hasMeleeSkills = true;
+      meleeSkillsMods.push(m);
     } else if (
       /physical damage|increased attack( and cast)? speed|accuracy|damage to attacks|melee damage/i.test(
         m,
       )
     ) {
-      meleeSupportCount++;
+      meleeSupportMods.push(m);
     }
 
     if (/\+\d+\s+to level of (all )?projectile/i.test(m)) {
-      hasProjSkills = true;
+      projSkillsMods.push(m);
     } else if (
       /damage with bow skills|projectile speed|reload speed|arrows pierce|increased attack( and cast)? speed|damage to attacks/i.test(
         m,
       )
     ) {
-      projSupportCount++;
+      projSupportMods.push(m);
     }
 
-    if (/\+\d+\s+to level of (all )?minion/i.test(m)) {
-      hasMinionSkills = true;
-      minionModCount++;
-    } else if (/minion/i.test(m)) {
-      minionModCount++;
+    if (/minion/i.test(m)) {
+      minionMods.push(m);
     }
 
-    if (/critical hit chance/i.test(m)) hasCritChance = true;
-    if (/critical damage bonus/i.test(m)) hasCritBonus = true;
-    if (/resistance/i.test(m) && !/penetrates/i.test(m)) resistCount++;
-    if (/increased movement speed/i.test(m)) hasMovespeed = true;
+    if (/critical hit chance|critical damage bonus/i.test(m)) {
+      critMods.push(m);
+    }
+
+    if (/resistance/i.test(m) && !/penetrates/i.test(m)) {
+      resistMods.push(m);
+    }
+
+    if (
+      /maximum life|maximum energy shield|increased energy shield|increased evasion|increased armour/i.test(
+        m,
+      )
+    ) {
+      defenseMods.push(m);
+    }
+
+    if (/increased movement speed/i.test(m)) {
+      movespeedMods.push(m);
+    }
   }
 
   let bestEl: ElementTag | null = null;
-  let bestElCount = 0;
-  for (const el of Object.keys(counts) as ElementTag[]) {
-    if (counts[el] > bestElCount) {
-      bestElCount = counts[el];
+  let bestElList: string[] = [];
+  for (const el of Object.keys(elMods) as ElementTag[]) {
+    if (elMods[el].length > bestElList.length) {
+      bestElList = elMods[el];
       bestEl = el;
     }
   }
@@ -200,59 +236,113 @@ function computeClusterSynergy(
   const badges: PriceBadge[] = [];
 
   if (isJewel) {
-    if (usefulJewelMods >= 4) {
+    if (jewelGoodMods.length >= 4) {
       bonusScore += 2.2;
-      badges.push({ text: "Jewel 4-Mod Core", tone: "synergy" });
-    } else if (usefulJewelMods === 3) {
+      badges.push({
+        text: "Jewel 4-Mod Core",
+        tone: "synergy",
+        tooltip: `All 4 jewel mods are high-value:\n• ${jewelGoodMods.join("\n• ")}`,
+      });
+    } else if (jewelGoodMods.length === 3) {
       bonusScore += 1.1;
-      badges.push({ text: "Jewel 3-Mod Core", tone: "synergy" });
-    } else if (usefulJewelMods <= 2 && mods.length >= 3) {
-      badges.push({ text: `${usefulJewelMods}/4 Useful`, tone: "warn" });
+      badges.push({
+        text: "Jewel 3-Mod Core",
+        tone: "synergy",
+        tooltip: `3 strong jewel mods matched:\n• ${jewelGoodMods.join("\n• ")}`,
+      });
+    } else if (jewelGoodMods.length <= 2 && mods.length >= 3) {
+      badges.push({
+        text: `${jewelGoodMods.length}/4 Useful`,
+        tone: "warn",
+        tooltip: `Only ${jewelGoodMods.length} high-value mod(s) found on this jewel:\n• ${jewelGoodMods.join("\n• ") || "None"}`,
+      });
     }
   }
 
-  if (bestEl && bestElCount >= 2) {
-    bonusScore += (bestElCount - 1) * 0.85;
+  if (bestEl && bestElList.length >= 2) {
+    bonusScore += (bestElList.length - 1) * 0.85;
     const elName = bestEl[0].toUpperCase() + bestEl.slice(1);
-    badges.push({ text: `${elName} Synergy`, tone: "synergy" });
+    badges.push({
+      text: `${elName} Synergy`,
+      tone: "synergy",
+      tooltip: `Matching ${elName} scaling mods:\n• ${bestElList.join("\n• ")}`,
+    });
   }
 
-  if (hasSpellSkills && spellSupportCount >= 1) {
-    bonusScore += 0.85 * spellSupportCount;
-    badges.push({ text: "Spell Core", tone: "synergy" });
+  if (spellSkillsMods.length >= 1 && spellSupportMods.length >= 1) {
+    bonusScore += 0.85 * spellSupportMods.length;
+    badges.push({
+      text: "Spell Core",
+      tone: "synergy",
+      tooltip: `Spellcaster cluster matched:\n• ${[...spellSkillsMods, ...spellSupportMods].join("\n• ")}`,
+    });
   }
 
-  if (hasMeleeSkills && meleeSupportCount >= 1) {
-    bonusScore += 0.85 * meleeSupportCount;
-    badges.push({ text: "Melee Core", tone: "synergy" });
+  if (meleeSkillsMods.length >= 1 && meleeSupportMods.length >= 1) {
+    bonusScore += 0.85 * meleeSupportMods.length;
+    badges.push({
+      text: "Melee Core",
+      tone: "synergy",
+      tooltip: `Melee attack cluster matched:\n• ${[...meleeSkillsMods, ...meleeSupportMods].join("\n• ")}`,
+    });
   }
 
-  if (hasProjSkills && projSupportCount >= 1) {
-    bonusScore += 0.85 * projSupportCount;
-    badges.push({ text: "Proj / Bow Core", tone: "synergy" });
+  if (projSkillsMods.length >= 1 && projSupportMods.length >= 1) {
+    bonusScore += 0.85 * projSupportMods.length;
+    badges.push({
+      text: "Proj / Bow Core",
+      tone: "synergy",
+      tooltip: `Bow / Crossbow / Projectile cluster:\n• ${[...projSkillsMods, ...projSupportMods].join("\n• ")}`,
+    });
   }
 
-  if ((hasMinionSkills && minionModCount >= 2) || minionModCount >= 2) {
-    bonusScore += 0.85 * (minionModCount - 1);
-    badges.push({ text: "Minion Core", tone: "synergy" });
+  if (minionMods.length >= 2) {
+    bonusScore += 0.85 * (minionMods.length - 1);
+    badges.push({
+      text: "Minion Core",
+      tone: "synergy",
+      tooltip: `Minion cluster matched:\n• ${minionMods.join("\n• ")}`,
+    });
   }
 
+  const hasCritChance = critMods.some((m) => /critical hit chance/i.test(m));
+  const hasCritBonus = critMods.some((m) => /critical damage bonus/i.test(m));
   if (hasCritChance && hasCritBonus) {
     bonusScore += 0.75;
-    badges.push({ text: "Crit Pair", tone: "synergy" });
+    badges.push({
+      text: "Crit Pair",
+      tone: "synergy",
+      tooltip: `Critical strike pair:\n• ${critMods.join("\n• ")}`,
+    });
   }
 
-  if (resistCount >= 2) {
-    badges.push({ text: `${resistCount}x Resists`, tone: "good" });
+  if (!isJewel && defenseMods.length >= 2) {
+    bonusScore += 0.55;
+    badges.push({
+      text: "Defense Core",
+      tone: "good",
+      tooltip: `Strong defensive layers:\n• ${defenseMods.join("\n• ")}`,
+    });
   }
 
-  if (hasMovespeed) {
-    badges.push({ text: "Movespeed", tone: "good" });
+  if (resistMods.length >= 2) {
+    badges.push({
+      text: `${resistMods.length}x Resists`,
+      tone: "good",
+      tooltip: `Multiple resistances:\n• ${resistMods.join("\n• ")}`,
+    });
+  }
+
+  if (movespeedMods.length >= 1) {
+    badges.push({
+      text: "Movespeed",
+      tone: "good",
+      tooltip: `Movement speed bonus:\n• ${movespeedMods.join("\n• ")}`,
+    });
   }
 
   return { bonusScore, badges };
 }
-
 function evaluateSynergy(
   mods: readonly string[],
   isJewel = false,
@@ -288,7 +378,15 @@ function evaluateSynergy(
     return {
       multiplier: 0.88,
       isOffMeta: true,
-      badges: [...cluster.badges, { text: "Mixed Archetypes", tone: "warn" }],
+      badges: [
+        ...cluster.badges,
+        {
+          text: "Mixed Archetypes",
+          tone: "warn",
+          tooltip:
+            "Item mixes conflicting combat archetypes (e.g. Attack + Spell + Minion) without a clear primary build focus.",
+        },
+      ],
     };
   }
 
@@ -316,6 +414,7 @@ function scoreFullModSet(mods: readonly string[], isJewel = false): number {
   const synergyBonus = computeClusterSynergy(mods, isJewel).bonusScore;
   return base + synergyBonus;
 }
+
 function roundPrice(value: number): number {
   if (value >= 100) return Math.round(value);
   if (value >= 10) return Math.round(value * 10) / 10;
@@ -468,7 +567,9 @@ export function estimateSmartPrice(
 
   const superiorDeltaThreshold = isJewel ? 1.8 : 2.5;
   const superiorPrices = pool
-    .filter((x) => x.deltaScore >= superiorDeltaThreshold && x.extraModsScore >= 2.0)
+    .filter(
+      (x) => x.deltaScore >= superiorDeltaThreshold && x.extraModsScore >= 2.0,
+    )
     .map((x) => x.amount)
     .sort((a, b) => a - b);
 
@@ -525,13 +626,24 @@ export function estimateSmartPrice(
 
   const badges: PriceBadge[] = [...synergy.badges];
   if (cappedBySuperior) {
-    badges.push({ text: "Price Capped", tone: "warn" });
+    badges.push({
+      text: "Price Capped",
+      tone: "warn",
+      tooltip: `${superiorPrices.length} listings on trade have stronger unfiltered mods; Suggested price is capped below them.`,
+    });
   }
   if (priceFixedCount > 0) {
-    badges.push({ text: `-${priceFixedCount} Bait`, tone: "warn" });
+    badges.push({
+      text: `-${priceFixedCount} Bait`,
+      tone: "warn",
+      tooltip: `Removed ${priceFixedCount} stale bottom listing(s) priced far below comparable items.`,
+    });
   }
 
   const freshShare = freshCount / pool.length;
+  const freshPct = Math.round(freshShare * 100);
+  const spreadPct = Math.round(spreadRatio * 100);
+
   const liquidity: "High" | "Moderate" | "Low" = isSlowMarket
     ? "Low"
     : spreadRatio <= 0.35 && freshShare >= 0.3
@@ -539,6 +651,13 @@ export function estimateSmartPrice(
       : spreadRatio <= 0.65 || freshShare >= 0.2
         ? "Moderate"
         : "Low";
+
+  const liquidityTip =
+    liquidity === "High"
+      ? `High Liquidity: ${freshPct}% of listings posted within 3h, tight price spread (${spreadPct}%). Fast turnover expected.`
+      : liquidity === "Moderate"
+        ? `Moderate Liquidity: ${freshPct}% recent listings (<3h), price spread ${spreadPct}%. Normal sale speed.`
+            : `Low Liquidity: only ${freshPct}% recent listings (<3h) or wide price spread (${spreadPct}%). Expect slower sale.`;
 
   const confidence: "low" | "medium" | "high" = isUndercutStale
     ? "low"
@@ -548,11 +667,19 @@ export function estimateSmartPrice(
         ? "medium"
         : "low";
 
+  const confidenceTip =
+    confidence === "high"
+      ? `HIGH Confidence: ${pool.length} valid sellers with tight price consensus and active recent listings.`
+      : confidence === "medium"
+        ? `MEDIUM Confidence: ${pool.length} valid sellers with moderate price spread. Good baseline estimate.`
+        : `LOW Confidence: small sample (${pool.length} sellers), stale market, or wide price spread. Double-check filters.`;
+
   let advice = "Balanced against comparable mod tiers.";
   if (cappedBySuperior) {
     advice = "Capped below listings with stronger unfiltered mods.";
   } else if (isUndercutStale) {
-    advice = "Slow market with wide undercut spread; price near Quick for faster sale.";
+    advice =
+      "Slow market with wide undercut spread; price near Quick for faster sale.";
   } else if (synergy.isOffMeta) {
     advice = "Mixed stat archetypes: check niche demand before pricing high.";
   } else if (priceFixedCount > 0) {
@@ -569,7 +696,9 @@ export function estimateSmartPrice(
     recommended,
     ambitious,
     confidence,
+    confidenceTip,
     liquidity,
+    liquidityTip,
     rollTier: rollInfo.label,
     cappedBySuperior,
     badges,
