@@ -69,7 +69,7 @@
         </tbody>
       </table>
 
-      <!-- Smart Value v1.2 -->
+      <!-- Smart Value v1.3+ (100% Tooltips) -->
       <section
         v-if="list && smartPrice"
         class="mt-2 rounded border p-2 text-sm"
@@ -80,20 +80,36 @@
         "
       >
         <div class="flex items-center justify-between gap-2">
-          <span class="font-semibold text-green-300">
+          <span
+            class="cursor-help font-semibold text-green-300 underline decoration-dotted"
+            :title="smartPrice.confidenceTip"
+          >
             Smart Value ({{ smartPrice.confidence.toUpperCase() }})
           </span>
           <span class="text-xs text-gray-300">
-            Liquidity: <strong>{{ smartPrice.liquidity }}</strong> · {{ smartPrice.rollTier }}
+            <span
+              class="cursor-help underline decoration-dotted"
+              :title="smartPrice.liquidityTip"
+            >
+              Liquidity: <strong>{{ smartPrice.liquidity }}</strong>
+            </span>
+            ·
+            <span
+              class="cursor-help underline decoration-dotted"
+              title="Roll Quality: compares your item's numeric stat values against min-max roll ranges. Higher rolls increase the suggested price."
+            >
+              {{ smartPrice.rollTier }}
+            </span>
           </span>
         </div>
 
-        <!-- Synergy & Feature Badges -->
+        <!-- Synergy & Feature Badges with Hover Tooltips -->
         <div v-if="smartPrice.badges.length" class="mt-1.5 flex flex-wrap gap-1">
           <span
             v-for="(badge, idx) in smartPrice.badges"
             :key="idx"
-            class="rounded px-1.5 py-0.5 text-xs font-medium"
+            :title="badge.tooltip"
+            class="cursor-help rounded px-1.5 py-0.5 text-xs font-medium"
             :class="
               badge.tone === 'synergy'
                 ? 'border border-blue-600 bg-blue-950 text-blue-200'
@@ -107,17 +123,32 @@
         </div>
 
         <div class="mt-1.5 grid grid-cols-3 gap-1 text-center">
-          <div class="rounded bg-gray-800 p-1">
-            <div class="text-xs text-gray-400">Quick</div>
-            <div class="font-semibold text-gray-200">{{ smartPrice.quick }} {{ smartPrice.currency }}</div>
+          <div
+            class="cursor-help rounded bg-gray-800 p-1"
+            title="Quick Sale (25th percentile): competitive undercut price to sell fast and free up stash space."
+          >
+            <div class="text-xs text-gray-400 underline decoration-dotted">Quick</div>
+            <div class="font-semibold text-gray-200">
+              {{ smartPrice.quick }} {{ smartPrice.currency }}
+            </div>
           </div>
-          <div class="rounded border border-green-600 bg-gray-800 p-1">
-            <div class="text-xs text-green-300">Suggested</div>
-            <div class="font-bold text-white">{{ smartPrice.recommended }} {{ smartPrice.currency }}</div>
+          <div
+            class="cursor-help rounded border border-green-600 bg-gray-800 p-1"
+            title="Suggested Price (weighted median): balanced fair market value adjusted for listing freshness, mod synergy, and roll quality."
+          >
+            <div class="text-xs text-green-300 underline decoration-dotted">Suggested</div>
+            <div class="font-bold text-white">
+              {{ smartPrice.recommended }} {{ smartPrice.currency }}
+            </div>
           </div>
-          <div class="rounded bg-gray-800 p-1">
-            <div class="text-xs text-gray-400">Try</div>
-            <div class="font-semibold text-gray-200">{{ smartPrice.ambitious }} {{ smartPrice.currency }}</div>
+          <div
+            class="cursor-help rounded bg-gray-800 p-1"
+            title="Ambitious / Try (75th percentile): upper market tier if you are in no rush to sell or have desirable synergy."
+          >
+            <div class="text-xs text-gray-400 underline decoration-dotted">Try</div>
+            <div class="font-semibold text-gray-200">
+              {{ smartPrice.ambitious }} {{ smartPrice.currency }}
+            </div>
           </div>
         </div>
         <div class="mt-1 text-xs text-amber-300">
@@ -127,7 +158,10 @@
           Sample: {{ smartPrice.count }} valid ({{ smartPrice.excluded }} filtered) · Asking prices
         </div>
       </section>
-      <div v-else-if="list && groupedResults.some(Boolean)" class="mt-2 text-xs text-gray-400">
+      <div
+        v-else-if="list && groupedResults.some(Boolean)"
+        class="mt-2 text-xs text-gray-400"
+      >
         Smart Value unavailable: fewer than 5 comparable sellers in one currency.
       </div>
 
@@ -286,7 +320,10 @@ export default defineComponent({
 
         return estimateSmartPrice(
           groupedResults.value
-            .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r.isMine && !r.gone)
+            .filter(
+              (r): r is NonNullable<typeof r> =>
+                Boolean(r) && !r.isMine && !r.gone,
+            )
             .map((r) => {
               const raw = r as unknown as {
                 listedAt?: string;
