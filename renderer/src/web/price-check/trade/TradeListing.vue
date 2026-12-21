@@ -69,7 +69,7 @@
         </tbody>
       </table>
 
-      <!-- Smart Value v1.3+ (100% Tooltips) -->
+      <!-- Smart Value v1.6 -->
       <section
         v-if="list && smartPrice"
         class="mt-2 rounded border p-2 text-sm"
@@ -315,7 +315,12 @@ export default defineComponent({
         const isJewel = props.item.category === ItemCategory.Jewel;
         const myMods = props.stats
           .filter((s) => !(props.item.isCorrupted && s.tag === "implicit"))
-          .map((s) => s.text)
+          .map((s) => {
+            if (typeof s.roll?.value === "number" && s.text.includes("#")) {
+              return s.text.replace("#", String(s.roll.value));
+            }
+            return s.text;
+          })
           .filter(Boolean);
 
         return estimateSmartPrice(
