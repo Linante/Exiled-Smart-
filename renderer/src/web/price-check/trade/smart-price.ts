@@ -1,5 +1,5 @@
-/** SmartPrice v1.3: Full PoE 2 Pricing Engine with Interactive Hover Tooltips,
- * Defense Core Synergy, and 4-Archetype Mod Valuation.
+/** SmartPrice v1.4: Full PoE 2 Pricing Engine with Unmatched Power Premium,
+ * Whole-Number Divine Rounding, Interactive Tooltips, and 4-Archetype Synergy.
  */
 export type Listing = {
   amount: number;
@@ -222,7 +222,6 @@ function computeClusterSynergy(
       movespeedMods.push(m);
     }
   }
-
   let bestEl: ElementTag | null = null;
   let bestElList: string[] = [];
   for (const el of Object.keys(elMods) as ElementTag[]) {
@@ -415,7 +414,10 @@ function scoreFullModSet(mods: readonly string[], isJewel = false): number {
   return base + synergyBonus;
 }
 
-function roundPrice(value: number): number {
+function roundPrice(value: number, currency = ""): number {
+  if (/divine/i.test(currency)) {
+    return Math.max(1, Math.round(value));
+  }
   if (value >= 100) return Math.round(value);
   if (value >= 10) return Math.round(value * 10) / 10;
   return Math.round(value * 100) / 100;
@@ -492,7 +494,6 @@ function computeRollQuality(stats?: readonly StatRollInput[]): {
   }
   return { multiplier: 1, label: `Average (${Math.round(avg * 100)}%)` };
 }
-
 export function estimateSmartPrice(
   listings: readonly Listing[],
   allItemStats?: readonly StatRollInput[],
@@ -513,6 +514,7 @@ export function estimateSmartPrice(
   const group = [...groups].sort((a, b) => b[1].length - a[1].length)[0];
   if (!group || group[1].length < 5) return null;
 
+  const currencyName = group[0];
   const unique = new Map<string, Listing>();
   for (let i = 0; i < group[1].length; i++) {
     const l = group[1][i];
@@ -546,6 +548,7 @@ export function estimateSmartPrice(
       modCount: lMods.length,
       extraModsScore,
       deltaScore,
+      lScore,
     };
   });
 
@@ -572,6 +575,25 @@ export function estimateSmartPrice(
     )
     .map((x) => x.amount)
     .sort((a, b) => a - b);
+
+  const peerScores = pool
+    .filter((x) => x.modCount > 0)
+    .map((x) => x.lScore)
+    .sort((a, b) => a - b);
+  const medianPeerScore =
+    peerScores.length > 0
+      ? peerScores[Math.floor(peerScores.length / 2)]
+      : myTotalScore;
+  const myUnmatchedAdvantage =
+    myModList.length > 0 && peerScores.length > 0
+      ? myTotalScore - medianPeerScore
+      : 0;
+
+  let unmatchedPremiumMultiplier = 1.0;
+  if (myUnmatchedAdvantage >= 1.8 && superiorPrices.length === 0) {
+    const bonusSteps = Math.min(3.5, (myUnmatchedAdvantage - 1.2) / 1.5);
+    unmatchedPremiumMultiplier = Math.min(1.4, 1 + bonusSteps * 0.11);
+  }
 
   let freshCount = 0;
   let staleCount = 0;
@@ -601,15 +623,22 @@ export function estimateSmartPrice(
   const rollInfo = computeRollQuality(allItemStats);
   const marketMultiplier = isUndercutStale ? 0.92 : 1.0;
   const combinedMultiplier =
-    rollInfo.multiplier * synergy.multiplier * marketMultiplier;
+    rollInfo.multiplier *
+    synergy.multiplier *
+    marketMultiplier *
+    unmatchedPremiumMultiplier;
 
-  let quick = roundPrice(p25 * Math.min(1.02, combinedMultiplier));
-  let recommended = roundPrice(p50 * combinedMultiplier);
+  let quick = roundPrice(
+    p25 * Math.min(1.15, combinedMultiplier),
+    currencyName,
+  );
+  let recommended = roundPrice(p50 * combinedMultiplier, currencyName);
   let ambitious = roundPrice(
     p75 *
       (combinedMultiplier >= 1
         ? combinedMultiplier
         : Math.max(0.9, combinedMultiplier)),
+    currencyName,
   );
 
   let cappedBySuperior = false;
@@ -618,13 +647,24 @@ export function estimateSmartPrice(
       superiorPrices[Math.floor(superiorPrices.length * 0.25)];
     if (recommended >= superiorFloor) {
       cappedBySuperior = true;
-      recommended = roundPrice(superiorFloor * 0.95);
-      quick = Math.min(quick, roundPrice(recommended * 0.88));
-      ambitious = Math.min(ambitious, roundPrice(superiorFloor * 0.99));
+      recommended = roundPrice(superiorFloor * 0.95, currencyName);
+      quick = Math.min(quick, roundPrice(recommended * 0.88, currencyName));
+      ambitious = Math.min(
+        ambitious,
+        roundPrice(superiorFloor * 0.99, currencyName),
+      );
     }
   }
 
   const badges: PriceBadge[] = [...synergy.badges];
+  if (unmatchedPremiumMultiplier > 1.01) {
+    const pctBoost = Math.round((unmatchedPremiumMultiplier - 1) * 100);
+    badges.push({
+      text: `+${pctBoost}% Unmatched Power`,
+      tone: "synergy",
+      tooltip: `Your item has stronger total mods (+${myUnmatchedAdvantage.toFixed(1)} score) than listed peers; added +${pctBoost}% quality premium.`,
+    });
+  }
   if (cappedBySuperior) {
     badges.push({
       text: "Price Capped",
@@ -657,7 +697,7 @@ export function estimateSmartPrice(
       ? `High Liquidity: ${freshPct}% of listings posted within 3h, tight price spread (${spreadPct}%). Fast turnover expected.`
       : liquidity === "Moderate"
         ? `Moderate Liquidity: ${freshPct}% recent listings (<3h), price spread ${spreadPct}%. Normal sale speed.`
-            : `Low Liquidity: only ${freshPct}% recent listings (<3h) or wide price spread (${spreadPct}%). Expect slower sale.`;
+        : `Low Liquidity: only ${freshPct}% recent listings (<3h) or wide price spread (${spreadPct}%). Expect slower sale.`;
 
   const confidence: "low" | "medium" | "high" = isUndercutStale
     ? "low"
@@ -677,6 +717,9 @@ export function estimateSmartPrice(
   let advice = "Balanced against comparable mod tiers.";
   if (cappedBySuperior) {
     advice = "Capped below listings with stronger unfiltered mods.";
+  } else if (unmatchedPremiumMultiplier > 1.01) {
+    advice =
+      "Your item beats listed peers in extra mods — price includes quality premium.";
   } else if (isUndercutStale) {
     advice =
       "Slow market with wide undercut spread; price near Quick for faster sale.";
@@ -689,7 +732,7 @@ export function estimateSmartPrice(
   }
 
   return {
-    currency: group[0],
+    currency: currencyName,
     count: pool.length,
     excluded: group[1].length - pool.length,
     quick,
