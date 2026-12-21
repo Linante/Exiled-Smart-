@@ -68,6 +68,17 @@
           </template>
         </tbody>
       </table>
+      <!-- Smart Price: processed locally from EE2 fetched offers; no extra API calls -->
+      <section v-if="list && smartPrice" class="mt-2 rounded border border-green-700 bg-gray-900 p-2 text-sm">
+        <div class="font-semibold text-green-300">Smart Price ({{ smartPrice.confidence }} confidence)</div>
+        <div>Quick: {{ smartPrice.quick }} {{ smartPrice.currency }}</div>
+        <div><strong>Suggested: {{ smartPrice.recommended }} {{ smartPrice.currency }}</strong></div>
+        <div>Try: {{ smartPrice.ambitious }} {{ smartPrice.currency }}</div>
+        <div class="text-xs text-gray-400">Based on {{ smartPrice.count }} listings; {{ smartPrice.excluded }} excluded. Asking prices, not completed sales.</div>
+      </section>
+      <div v-else-if="list && groupedResults.some(Boolean)" class="mt-2 text-xs text-gray-400">
+        Smart Price unavailable: fewer than 5 comparable sellers in one currency.
+      </div>
       <!-- LIKELY PRICE FIXED -->
       <div
         v-if="isLikelyPriceFixed"
@@ -147,6 +158,7 @@ import OnlineFilter from "./OnlineFilter.vue";
 import TradeLinks from "./TradeLinks.vue";
 import TradeItem from "./TradeItem.vue";
 import { useTradeApi } from "./trade-api";
+import { estimateSmartPrice } from "./smart-price";
 import { GEM, GRANTS_REAL_SKILL } from "@/parser/meta";
 import ItemSumPrice from "@/web/ui/ItemSumPrice.vue";
 import ExtractionValue from "./ExtractionValue.vue";
@@ -230,6 +242,14 @@ export default defineComponent({
     return {
       t,
       list: searchResult,
+            smartPrice: computed(() => {
+        if (!searchResult.value || error.value) return null;
+        return estimateSmartPrice(
+          groupedResults.value
+            .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r.isMine && !r.gone)
+            .map(r => ({ amount: r.priceAmount, currency: r.priceCurrency, account: r.accountName })));
+      }),
+,
       groupedResults: computed(() => {
         if (!slowdown.isReady.value) {
           return Array<undefined>(SHOW_RESULTS);
