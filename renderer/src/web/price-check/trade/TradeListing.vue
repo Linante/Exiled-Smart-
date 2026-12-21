@@ -69,27 +69,20 @@
         </tbody>
       </table>
 
-      <!-- Smart Value v0.4 -->
+      <!-- Smart Value v0.6 -->
       <section
         v-if="list && smartPrice"
         class="mt-2 rounded border p-2 text-sm"
         :class="
-          smartPrice.rollTier.includes('Anti-synergy')
-            ? 'border-red-700 bg-gray-900'
+          smartPrice.rollTier.includes('Mixed')
+            ? 'border-amber-600 bg-gray-900'
             : smartPrice.cappedBySuperior
               ? 'border-amber-600 bg-gray-900'
               : 'border-green-700 bg-gray-900'
         "
       >
         <div class="flex items-center justify-between gap-2">
-          <span
-            class="font-semibold"
-            :class="
-              smartPrice.rollTier.includes('Anti-synergy')
-                ? 'text-red-400'
-                : 'text-green-300'
-            "
-          >
+          <span class="font-semibold text-green-300">
             Smart Value ({{ smartPrice.confidence.toUpperCase() }})
           </span>
           <span class="text-xs text-gray-300">
@@ -110,14 +103,7 @@
             <div class="font-semibold text-gray-200">{{ smartPrice.ambitious }} {{ smartPrice.currency }}</div>
           </div>
         </div>
-        <div
-          class="mt-1 text-xs"
-          :class="
-            smartPrice.rollTier.includes('Anti-synergy')
-              ? 'text-red-300'
-              : 'text-amber-300'
-          "
-        >
+        <div class="mt-1 text-xs text-amber-300">
           {{ smartPrice.advice }}
         </div>
         <div class="text-xs text-gray-400">
@@ -275,7 +261,9 @@ export default defineComponent({
       list: searchResult,
       smartPrice: computed(() => {
         if (!searchResult.value || error.value) return null;
-        const myMods = props.stats.map((s) => s.text).filter(Boolean);
+        const myMods = props.item.statsByType
+          .flatMap((s) => s.sources.map((src) => src.contributes?.stat ?? ""))
+          .filter(Boolean);
 
         return estimateSmartPrice(
           groupedResults.value
