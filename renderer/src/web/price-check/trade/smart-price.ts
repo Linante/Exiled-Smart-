@@ -3,7 +3,7 @@
  */
 export type Listing = { amount: number; currency: string; account?: string; indexed?: string }
 export type Estimate = {
-  currency: string; count: number; excluded: number;
+  currency: string; count: number; excluded: number; 
   quick: number; recommended: number; ambitious: number;
   confidence: 'low' | 'medium'; disclaimer: string
 }
