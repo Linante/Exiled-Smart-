@@ -288,51 +288,64 @@ export default defineComponent({
             ((res.priceCurrency === "aug" ||
               res.priceCurrency === "regal" ||
               res.priceCurrency === "transmute") &&
-             res.priceAmount < 30)
-);
+              res.priceAmount < 30)
+          );
+        });
+        if (commonCurrencyPrices.length < 5) {
+          return true;
+        }
+
+        return false;
+      }),
+      addedAugments: computed(() => {
+        return props.item.augmentSockets?.augments.filter(
+          (i) => i && !i.existing,
+        );
+      }),
+    };
+  },
 });
-if (commonCurrencyPrices.length < 5) {
-return true;
-}
-return false;
-}),
-addedAugments: computed(() => {
-return props.item.augmentSockets?.augments.filter(
-(i) => i && !i.existing,
-);
-}),
-};
-},
-});
+</script>
+
+<style lang="postcss">
 .trade-table-heading {
-@apply sticky top-0;
-@apply bg-gray-800;
-@apply m-0 p-0;
-@apply whitespace-nowrap;
-& > div {
-@apply border-b border-gray-700;
+  @apply sticky top-0;
+  @apply bg-gray-800;
+  @apply m-0 p-0;
+  @apply whitespace-nowrap;
+
+  & > div {
+    @apply border-b border-gray-700;
+  }
 }
-}
+
 .account-status {
-width: 0.375rem;
-height: 0.375rem;
-border-radius: 100%;
-&.instantBuyout {
-/* */
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 100%;
+
+  &.instantBuyout {
+    /* */
+  }
+
+  &.online {
+    @apply bg-pink-400;
+  }
+
+  &.offline {
+    @apply bg-red-600;
+  }
+
+  &.afk {
+    @apply bg-orange-500;
+  }
+
+  &.rank-2 {
+    @apply bg-blue-600;
+  }
+
+  &.rank-3 {
+    @apply bg-yellow-600;
+  }
 }
-&.online {
-@apply bg-pink-400;
-}
-&.offline {
-@apply bg-red-600;
-}
-&.afk {
-@apply bg-orange-500;
-}
-&.rank-2 {
-@apply bg-blue-600;
-}
-&.rank-3 {
-@apply bg-yellow-600;
-}
-}
+</style>
