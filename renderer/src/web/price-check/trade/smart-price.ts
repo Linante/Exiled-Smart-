@@ -1,5 +1,5 @@
-/** SmartPrice v0.3: Value-aware local pricing engine with Unfiltered Mod Valuation
- * and Superior-Item Price Capping. Zero extra network requests.
+/** SmartPrice v0.4: Value-aware local pricing engine with Unfiltered Mod Valuation,
+ * Superior-Item Capping, Anti-Synergy (Brick) Detection, and Stale Market Penalty.
  */
 export type Listing = {
   amount: number
@@ -44,6 +44,54 @@ const HIGH_VALUE_PATTERNS: Array<{ rx: RegExp; weight: number }> = [
   { rx: /maximum life|maximum energy shield|increased energy shield/i, weight: 1.6 },
   { rx: /to strength|to dexterity|to intelligence|to all attributes/i, weight: 1.1 },
 ]
+
+type Archetype = 'attack' | 'spell' | 'minion' | 'universal'
+
+function classifyModArchetype(rawMod: string): Archetype {
+  if (/minion/i.test(rawMod)) return 'minion'
+  if (/spell damage|cast speed|level of all spell|mana regeneration/i.test(rawMod)) return 'spell'
+  if (/attack speed|physical damage|accuracy|bow|melee|projectile attack/i.test(rawMod)) return 'attack'
+  return 'universal'
+}
+
+function evaluateSynergy(mods: readonly string[]): {
+  multiplier: number
+  isBricked: boolean
+  label: string
+} {
+  if (mods.length === 0) return { multiplier: 1, isBricked: false, label: '' }
+
+  let attackCount = 0
+  let spellCount = 0
+  let minionCount = 0
+
+  for (const m of mods) {
+    const arch = classifyModArchetype(m)
+    if (arch === 'attack') attackCount++
+    else if (arch === 'spell') spellCount++
+    else if (arch === 'minion') minionCount++
+  }
+
+  const activeArchetypes = [attackCount > 0, spellCount > 0, minionCount > 0].filter(Boolean).length
+
+  if (activeArchetypes >= 2 && Math.max(attackCount, spellCount, minionCount) <= 1) {
+    return {
+      multiplier: 0.55,
+      isBricked: true,
+      label: 'Anti-synergy mix',
+    }
+  }
+
+  if (activeArchetypes >= 2) {
+    return {
+      multiplier: 0.78,
+      isBricked: false,
+      label: 'Mixed stats',
+    }
+  }
+
+  return { multiplier: 1, isBricked: false, label: '' }
+}
 
 function normalizeMod(text: string): string {
   return text.toLowerCase().replace(/[+-]?\d+(\.\d+)?/g, '#').replace(/\s+/g, ' ').trim()
@@ -126,7 +174,6 @@ function computeRollQuality(stats?: readonly StatRollInput[]): {
   if (avg <= 0.25) return { multiplier: 0.92, label: `Low rolls (${Math.round(avg * 100)}%)` }
   return { multiplier: 1, label: `Average (${Math.round(avg * 100)}%)` }
 }
-
 export function estimateSmartPrice(
   listings: readonly Listing[],
   activeStats?: readonly StatRollInput[],
@@ -158,6 +205,7 @@ export function estimateSmartPrice(
   const myModList = myItemMods ?? []
   const myNormSet = new Set(myModList.map(normalizeMod))
   const myTotalScore = myModList.reduce((acc, m) => acc + scoreModValue(m), 0)
+  const synergy = evaluateSynergy(myModList)
 
   const analyzed = deduped.map((item) => {
     const lMods = item.mods ?? []
@@ -197,8 +245,10 @@ export function estimateSmartPrice(
     .sort((a, b) => a - b)
 
   let freshCount = 0
+  let staleCount = 0
   const weighted = pool.map((item) => {
     if (item.age <= 3) freshCount++
+    if (item.age >= 12) staleCount++
     let similarityWeight = 1.0
     if (myModList.length > 0 && item.modCount > 0) {
       const diff = Math.abs(item.deltaScore)
@@ -212,14 +262,20 @@ export function estimateSmartPrice(
     }
   })
 
+  const rollInfo = computeRollQuality(activeStats)
+  const isDeadMarket = freshCount === 0 && staleCount / pool.length >= 0.8
+  const marketMultiplier = isDeadMarket ? 0.7 : 1.0
+  const combinedMultiplier = rollInfo.multiplier * synergy.multiplier * marketMultiplier
+
   const p25 = weightedPercentile(weighted, 0.25)
   const p50 = weightedPercentile(weighted, 0.5)
   const p75 = weightedPercentile(weighted, 0.75)
 
-  const rollInfo = computeRollQuality(activeStats)
-  let quick = roundPrice(p25 * (rollInfo.multiplier > 1 ? 1.02 : rollInfo.multiplier))
-  let recommended = roundPrice(p50 * rollInfo.multiplier)
-  let ambitious = roundPrice(p75 * (rollInfo.multiplier >= 1 ? rollInfo.multiplier : 1))
+  let quick = roundPrice(p25 * Math.min(1.02, combinedMultiplier))
+  let recommended = roundPrice(p50 * combinedMultiplier)
+  let ambitious = roundPrice(
+    p75 * (combinedMultiplier >= 1 ? combinedMultiplier : Math.max(0.75, combinedMultiplier)),
+  )
 
   let cappedBySuperior = false
   if (superiorPrices.length >= 2) {
@@ -235,27 +291,37 @@ export function estimateSmartPrice(
   const spreadRatio = p50 > 0 ? (p75 - p25) / p50 : 1
   const freshShare = freshCount / pool.length
   const liquidity: 'High' | 'Moderate' | 'Low' =
-    spreadRatio <= 0.35 && freshShare >= 0.3
-      ? 'High'
-      : spreadRatio <= 0.65 || freshShare >= 0.2
-        ? 'Moderate'
-        : 'Low'
+    isDeadMarket || synergy.isBricked
+      ? 'Low'
+      : spreadRatio <= 0.35 && freshShare >= 0.3
+        ? 'High'
+        : spreadRatio <= 0.65 || freshShare >= 0.2
+          ? 'Moderate'
+          : 'Low'
 
   const confidence: 'low' | 'medium' | 'high' =
-    pool.length >= 14 && liquidity === 'High'
-      ? 'high'
-      : pool.length >= 10 && liquidity !== 'Low'
-        ? 'medium'
-        : 'low'
+    synergy.isBricked || isDeadMarket
+      ? 'low'
+      : pool.length >= 14 && liquidity === 'High'
+        ? 'high'
+        : pool.length >= 10 && liquidity !== 'Low'
+          ? 'medium'
+          : 'low'
 
   let advice = 'Balanced against comparable mod tiers.'
-  if (cappedBySuperior) {
+  if (synergy.isBricked) {
+    advice = 'Anti-synergy mod mix (bricked combo): price discounted; hard to sell.'
+  } else if (isDeadMarket) {
+    advice = 'Stale market (no recent listings): price near Quick to move.'
+  } else if (cappedBySuperior) {
     advice = 'Capped below listings with stronger unfiltered mods.'
   } else if (priceFixedCount > 0) {
     advice = `Filtered ${priceFixedCount} stale lowball/price-fix offer(s).`
   } else if (liquidity === 'Low') {
     advice = 'Wide mod/price spread: price near Quick for faster sale.'
   }
+
+  const rollTierDisplay = synergy.label ? `${rollInfo.label} · ${synergy.label}` : rollInfo.label
 
   return {
     currency: group[0],
@@ -266,7 +332,7 @@ export function estimateSmartPrice(
     ambitious,
     confidence,
     liquidity,
-    rollTier: rollInfo.label,
+    rollTier: rollTierDisplay,
     cappedBySuperior,
     advice,
   }
