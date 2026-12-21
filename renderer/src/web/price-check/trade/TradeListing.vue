@@ -69,16 +69,14 @@
         </tbody>
       </table>
 
-      <!-- Smart Value v0.6 -->
+      <!-- Smart Value v0.9 -->
       <section
         v-if="list && smartPrice"
         class="mt-2 rounded border p-2 text-sm"
         :class="
-          smartPrice.rollTier.includes('Mixed')
+          smartPrice.cappedBySuperior
             ? 'border-amber-600 bg-gray-900'
-            : smartPrice.cappedBySuperior
-              ? 'border-amber-600 bg-gray-900'
-              : 'border-green-700 bg-gray-900'
+            : 'border-green-700 bg-gray-900'
         "
       >
         <div class="flex items-center justify-between gap-2">
@@ -89,7 +87,26 @@
             Liquidity: <strong>{{ smartPrice.liquidity }}</strong> · {{ smartPrice.rollTier }}
           </span>
         </div>
-        <div class="mt-1 grid grid-cols-3 gap-1 text-center">
+
+        <!-- Synergy & Feature Badges -->
+        <div v-if="smartPrice.badges.length" class="mt-1.5 flex flex-wrap gap-1">
+          <span
+            v-for="(badge, idx) in smartPrice.badges"
+            :key="idx"
+            class="rounded px-1.5 py-0.5 text-xs font-medium"
+            :class="
+              badge.tone === 'synergy'
+                ? 'border border-blue-600 bg-blue-950 text-blue-200'
+                : badge.tone === 'good'
+                  ? 'border border-emerald-600 bg-emerald-950 text-emerald-200'
+                  : 'border border-amber-600 bg-amber-950 text-amber-200'
+            "
+          >
+            {{ badge.text }}
+          </span>
+        </div>
+
+        <div class="mt-1.5 grid grid-cols-3 gap-1 text-center">
           <div class="rounded bg-gray-800 p-1">
             <div class="text-xs text-gray-400">Quick</div>
             <div class="font-semibold text-gray-200">{{ smartPrice.quick }} {{ smartPrice.currency }}</div>
