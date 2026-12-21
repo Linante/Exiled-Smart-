@@ -261,9 +261,7 @@ export default defineComponent({
       list: searchResult,
       smartPrice: computed(() => {
         if (!searchResult.value || error.value) return null;
-        const myMods = props.item.statsByType
-          .flatMap((s) => s.sources.map((src) => src.contributes?.stat ?? ""))
-          .filter(Boolean);
+        const myMods = props.stats.map((s) => s.text).filter(Boolean);
 
         return estimateSmartPrice(
           groupedResults.value
