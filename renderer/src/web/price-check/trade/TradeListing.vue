@@ -68,6 +68,7 @@
           </template>
         </tbody>
       </table>
+
       <!-- Smart Price: processed locally from EE2 fetched offers; no extra API calls -->
       <section v-if="list && smartPrice" class="mt-2 rounded border border-green-700 bg-gray-900 p-2 text-sm">
         <div class="font-semibold text-green-300">Smart Price ({{ smartPrice.confidence }} confidence)</div>
@@ -79,6 +80,7 @@
       <div v-else-if="list && groupedResults.some(Boolean)" class="mt-2 text-xs text-gray-400">
         Smart Price unavailable: fewer than 5 comparable sellers in one currency.
       </div>
+
       <!-- LIKELY PRICE FIXED -->
       <div
         v-if="isLikelyPriceFixed"
@@ -100,23 +102,6 @@
 
       <!-- Extraction Value -->
       <extraction-value :item="item" :first-result="groupedResults.at(0)" />
-
-      <!-- ADDED AUGMENTS COST -->
-      <!-- <div
-        v-if="addedAugments && addedAugments.length"
-        class="p-2 border-2 border-gray-600 rounded mt-2 flex items-center"
-      >
-        <div class="w-fit">{{ t(":added_augments") }}</div>
-        <div class="flex px-2 items-center">
-          <item-sum-price
-            :items="
-              addedAugments.map((augment) =>
-                augment ? augment.baseItem : null,
-              )
-            "
-          />
-        </div>
-      </div> -->
     </div>
   </div>
   <ui-error-box v-else>
@@ -214,7 +199,6 @@ export default defineComponent({
         : `https://${getTradeEndpoint()}/trade2/search/poe2/${props.filters.trade.league}?q=${JSON.stringify(createTradeRequest(props.filters, props.stats, props.item))}`;
     }
 
-    // Shift Key Detection
     const isShiftPressed = ref(false);
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -242,14 +226,18 @@ export default defineComponent({
     return {
       t,
       list: searchResult,
-            smartPrice: computed(() => {
+      smartPrice: computed(() => {
         if (!searchResult.value || error.value) return null;
         return estimateSmartPrice(
           groupedResults.value
             .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r.isMine && !r.gone)
-            .map(r => ({ amount: r.priceAmount, currency: r.priceCurrency, account: r.accountName })));
+            .map((r) => ({
+              amount: r.priceAmount,
+              currency: r.priceCurrency,
+              account: r.accountName,
+            })),
+        );
       }),
-,
       groupedResults: computed(() => {
         if (!slowdown.isReady.value) {
           return Array<undefined>(SHOW_RESULTS);
@@ -282,7 +270,6 @@ export default defineComponent({
       openTradeLink() {
         showBrowser(makeTradeLink());
       },
-      // Shift key state and methods
       isShiftPressed,
       ItemCategory,
       isGem: computed(
@@ -292,77 +279,60 @@ export default defineComponent({
         () => props.item.category && GRANTS_REAL_SKILL.has(props.item.category),
       ),
       isLikelyPriceFixed: computed(() => {
-        // if it isn't filling listings it probably is fine
         if (groupedResults.value.length <= 15) {
           return false;
         }
         const commonCurrencyPrices = groupedResults.value.filter((res) => {
           return (
-            // is a common currency
             /chaos|exalted|divine/i.test(res.priceCurrency) ||
-            // is a common very low value currency (but not enhanced versions)
-            // NOTE: BECAUSE WE CANT HAVE NICE THINGS HERE
             ((res.priceCurrency === "aug" ||
               res.priceCurrency === "regal" ||
               res.priceCurrency === "transmute") &&
-              res.priceAmount < 30)
-          );
-        });
-        if (commonCurrencyPrices.length < 5) {
-          return true;
-        }
-
-        return false;
-      }),
-      addedAugments: computed(() => {
-        return props.item.augmentSockets?.augments.filter(
-          (i) => i && !i.existing,
-        );
-      }),
-    };
-  },
+             res.priceAmount < 30)
+);
 });
-</script>
-
-<style lang="postcss">
+if (commonCurrencyPrices.length < 5) {
+return true;
+}
+return false;
+}),
+addedAugments: computed(() => {
+return props.item.augmentSockets?.augments.filter(
+(i) => i && !i.existing,
+);
+}),
+};
+},
+});
 .trade-table-heading {
-  @apply sticky top-0;
-  @apply bg-gray-800;
-  @apply m-0 p-0;
-  @apply whitespace-nowrap;
-
-  & > div {
-    @apply border-b border-gray-700;
-  }
+@apply sticky top-0;
+@apply bg-gray-800;
+@apply m-0 p-0;
+@apply whitespace-nowrap;
+& > div {
+@apply border-b border-gray-700;
 }
-
+}
 .account-status {
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 100%;
-
-  &.instantBuyout {
-    /* */
-  }
-
-  &.online {
-    @apply bg-pink-400;
-  }
-
-  &.offline {
-    @apply bg-red-600;
-  }
-
-  &.afk {
-    @apply bg-orange-500;
-  }
-
-  &.rank-2 {
-    @apply bg-blue-600;
-  }
-
-  &.rank-3 {
-    @apply bg-yellow-600;
-  }
+width: 0.375rem;
+height: 0.375rem;
+border-radius: 100%;
+&.instantBuyout {
+/* */
 }
-</style>
+&.online {
+@apply bg-pink-400;
+}
+&.offline {
+@apply bg-red-600;
+}
+&.afk {
+@apply bg-orange-500;
+}
+&.rank-2 {
+@apply bg-blue-600;
+}
+&.rank-3 {
+@apply bg-yellow-600;
+}
+}
