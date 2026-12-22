@@ -4,7 +4,12 @@ import { Host } from "@/web/background/IPC";
 import { useLeagues } from "./Leagues";
 import { AppConfig } from "../Config";
 import { PriceCheckWidget } from "../overlay/widgets";
-import { DropEntry, ITEM_BY_REF } from "@/assets/data";
+import {
+  BaseType,
+  DropEntry,
+  ITEM_BY_REF,
+  ITEM_BY_TRANSLATED,
+} from "@/assets/data";
 
 export type NinjaSchema = NinjaSchemaV1;
 type NinjaSchemaV1 = {
@@ -104,6 +109,72 @@ export const DivCurrency: CoreCurrency = {
   text: "Divine Orb",
   icon: "/images/div.png",
 };
+
+function describeBaseType(bt: BaseType): string[] {
+  const lines: string[] = [];
+
+  if (bt.craftable?.category) {
+    lines.push(`Category: ${bt.craftable.category}`);
+  } else if (bt.namespace === "UNIQUE" && bt.unique?.base) {
+    lines.push(`Unique ${bt.unique.base}`);
+  } else if (bt.namespace === "GEM") {
+    lines.push("Skill / Support Gem");
+  }
+
+  if (bt.disc?.sectionText) {
+    lines.push(bt.disc.sectionText);
+  }
+
+  if (bt.augment && bt.augment.length > 0) {
+    for (const aug of bt.augment) {
+      const cats = aug.categories?.length
+        ? `[${aug.categories.join(", ")}] `
+        : "";
+      let statLine = aug.string;
+      if (aug.values && aug.values.length > 0) {
+        let idx = 0;
+        statLine = statLine.replace(/#/g, () =>
+          String(aug.values[idx++] ?? "#"),
+        );
+      }
+      lines.push(`${cats}${statLine}`);
+    }
+  }
+
+  if (bt.unique?.fixedStats && bt.unique.fixedStats.length > 0) {
+    lines.push(...bt.unique.fixedStats);
+  }
+
+  if (lines.length === 0 && bt.tags && bt.tags.length > 0) {
+    const cleanTags = bt.tags
+      .filter((t) => t !== "default")
+      .map((t) => t.replace(/_/g, " "));
+    if (cleanTags.length > 0) {
+      lines.push(`Type: ${cleanTags.join(", ")}`);
+    }
+  }
+
+  return lines;
+}
+
+function lookupItemDescription(rawName: string, nsHint: string): string[] {
+  const namespaces: Array<BaseType["namespace"]> =
+    nsHint === "UNIQUE"
+      ? ["UNIQUE", "ITEM"]
+      : nsHint === "GEM"
+        ? ["GEM", "ITEM"]
+        : ["ITEM", "UNIQUE", "GEM"];
+
+  for (const ns of namespaces) {
+    const found =
+      ITEM_BY_REF(ns, rawName) ?? ITEM_BY_TRANSLATED(ns, rawName);
+    if (found && found.length > 0) {
+      const details = describeBaseType(found[0]);
+      if (details.length > 0) return details;
+    }
+  }
+  return [];
+}
 
 export const usePoeninja = createGlobalState(() => {
   const leagues = useLeagues();
@@ -414,6 +485,7 @@ export const usePoeninja = createGlobalState(() => {
     ns: string;
     exaltedValue: number;
     divineValue: number;
+    description: string[];
     url: string;
   }> {
     queuePricesFetch();
@@ -435,6 +507,7 @@ export const usePoeninja = createGlobalState(() => {
         ns: string;
         exaltedValue: number;
         divineValue: number;
+        description: string[];
         url: string;
       }
     >();
@@ -463,6 +536,7 @@ export const usePoeninja = createGlobalState(() => {
             ns,
             exaltedValue: exVal,
             divineValue: divVal,
+            description: lookupItemDescription(rawName, ns),
             url: `https://poe.ninja{selectedLeagueToUrl(false)}/${url}/${detailsId}`,
           });
         }
