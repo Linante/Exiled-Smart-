@@ -46,11 +46,11 @@ const WorkerBody = {
 
     let elapsed = 0;
     const colorMat = Bindings.cvMatFromImage(screenshot);
-    // Crop text column of Runeshape Combinations (x: 20%..50%, y: 18%..85%), skipping left rune icons
-    const cropX = Math.floor(screenshot.width * 0.2);
-    const cropY = Math.floor(screenshot.height * 0.18);
-    const cropW = Math.floor(screenshot.width * 0.3);
-    const cropH = Math.floor(screenshot.height * 0.67);
+    // Exact Runeshape reward text column (x: 11%..36%, y: 16%..72%)
+    const cropX = Math.floor(screenshot.width * 0.11);
+    const cropY = Math.floor(screenshot.height * 0.16);
+    const cropW = Math.floor(screenshot.width * 0.25);
+    const cropH = Math.floor(screenshot.height * 0.56);
     const roiRect = new Bindings.cv.Rect(cropX, cropY, cropW, cropH);
     const cropped = colorMat.roi(roiRect);
     const grayMat = new Bindings.cv.Mat();
@@ -67,13 +67,15 @@ const WorkerBody = {
         0,
         Bindings.cv.INTER_CUBIC,
       );
-      // Binarize parchment background to pure white and dark text to pure black
-      Bindings.cv.threshold(
+      // Adaptive threshold cleanly separates dark text from parchment texture
+      Bindings.cv.adaptiveThreshold(
         scaledMat,
         binMat,
-        0,
         255,
-        Bindings.cv.THRESH_BINARY + Bindings.cv.THRESH_OTSU,
+        Bindings.cv.ADAPTIVE_THRESH_GAUSSIAN_C,
+        Bindings.cv.THRESH_BINARY,
+        31,
+        15,
       );
     });
     cropped.delete();
@@ -89,7 +91,8 @@ const WorkerBody = {
     );
     binMat.delete();
 
-    Bindings.tessApi.SetVariable("tessedit_pageseg_mode", "6");
+    // PSM 11 (sparse text) finds isolated lines like "1x Betrayal of Aldur" reliably
+    Bindings.tessApi.SetVariable("tessedit_pageseg_mode", "11");
     elapsed += timeIt(() => {
       Bindings.tessApi.Recognize();
     });
@@ -98,7 +101,7 @@ const WorkerBody = {
     const lines = rawText
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => l.length >= 4);
+      .filter((l) => l.length >= 3);
 
     return { elapsed, lines, error: null as string | null };
   },
