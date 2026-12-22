@@ -65,7 +65,7 @@
           ref="remnantInputRef"
           v-model="remnantQuery"
           type="text"
-          placeholder="Type item name or qty + name (e.g. swift, 3 regal, 6 whetstone)..."
+          placeholder="Type item, gem, unique, omen, rune (e.g. mageblood, spark, 3 regal)..."
           class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-xs text-white placeholder-gray-400 focus:border-emerald-500 focus:outline-none"
           @keydown.esc="closeRemnantScanner"
         />
@@ -75,7 +75,7 @@
         v-if="remnantQuery.trim().length < 2"
         class="mt-2 text-xs text-gray-400"
       >
-        Start typing 2+ letters to check live poe.ninja prices (hover any item to see what it does).
+        Start typing 2+ letters to check live poe.ninja prices (hover any item for full stats & description).
       </div>
       <div
         v-else-if="displayedRemnantItems.length === 0"
@@ -87,7 +87,7 @@
         <div
           v-for="(entry, idx) in displayedRemnantItems.slice(0, 7)"
           :key="entry.name"
-          :title="entry.description.join('\n') || entry.name"
+          :title="hoveredDescLines.join('\n') || entry.description.join('\n') || entry.name"
           class="cursor-help rounded px-2 py-1 transition-colors"
           :class="
             hoveredRemnantItem?.name === entry.name
@@ -96,8 +96,8 @@
                 ? 'border border-emerald-500 bg-emerald-950 font-semibold text-white'
                 : 'bg-gray-800 text-gray-200 hover:bg-gray-750'
           "
-          @mouseenter="hoveredRemnantItem = entry"
-          @mouseleave="hoveredRemnantItem = null"
+          @mouseenter="onHoverRemnantItem(entry)"
+          @mouseleave="onLeaveRemnantItem"
         >
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
@@ -124,32 +124,34 @@
         </div>
       </div>
 
-      <!-- In-game Item Description Panel on Hover -->
+      <!-- Full In-game Item / Gem / Unique Description Panel on Hover -->
       <div
         v-if="hoveredRemnantItem"
         class="mt-2 rounded border border-sky-700 bg-gray-950 p-2 text-xs text-gray-200"
       >
-        <div class="font-semibold text-sky-300">
-          {{ hoveredRemnantItem.name }}
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-sky-300">
+            {{ hoveredRemnantItem.name }}
+          </span>
+          <span v-if="hoveredLoading" class="text-gray-400">
+            Loading stats...
+          </span>
         </div>
         <div
-          v-if="hoveredRemnantItem.description.length"
+          v-if="hoveredDescLines.length"
           class="mt-1 space-y-0.5 text-gray-300"
         >
-          <div
-            v-for="(line, i) in hoveredRemnantItem.description"
-            :key="i"
-          >
+          <div v-for="(line, i) in hoveredDescLines" :key="i">
             {{ line }}
           </div>
         </div>
-        <div v-else class="mt-1 text-gray-500">
-          No extra description available in local item database.
+        <div v-else-if="!hoveredLoading" class="mt-1 text-gray-500">
+          No extra stats found for this item.
         </div>
       </div>
 
       <div class="mt-1.5 text-xs text-gray-400">
-        Alt + V to open · Hover item for stats · Esc or ✕ to close
+        Alt + V to open · Hover item for full stats · Esc or ✕ to close
       </div>
     </div>
 
@@ -189,7 +191,10 @@ import { Widget, WidgetManager } from "./interfaces";
 import { registry } from "./widget-registry.js";
 import { AppConfig, saveConfig, pushHostConfig } from "@/web/Config";
 import LoadingAnimation from "./LoadingAnimation.vue";
-import { usePoeninja } from "@/web/background/Prices";
+import {
+  usePoeninja,
+  fetchItemFullDescription,
+} from "@/web/background/Prices";
 import { useLeagues } from "@/web/background/Leagues";
 import { useClientLog } from "@/web/client-log/client-log";
 import DevWidget from "./DevWidget.vue";
@@ -206,14 +211,35 @@ export default defineComponent({
     const remnantOpen = shallowRef(false);
     const remnantQuery = shallowRef("");
     const remnantInputRef = shallowRef<HTMLInputElement | null>(null);
-    const hoveredRemnantItem = shallowRef<
-      ReturnType<typeof searchNinjaByName>[number] | null
-    >(null);
+    type SearchEntry = ReturnType<typeof searchNinjaByName>[number];
+    const hoveredRemnantItem = shallowRef<SearchEntry | null>(null);
+    const hoveredDescLines = shallowRef<string[]>([]);
+    const hoveredLoading = shallowRef(false);
+
+    async function onHoverRemnantItem(entry: SearchEntry) {
+      hoveredRemnantItem.value = entry;
+      hoveredDescLines.value = entry.description;
+      hoveredLoading.value = true;
+      const full = await fetchItemFullDescription(
+        entry.rawName,
+        entry.description,
+      );
+      if (hoveredRemnantItem.value?.rawName === entry.rawName) {
+        hoveredDescLines.value = full;
+        hoveredLoading.value = false;
+      }
+    }
+
+    function onLeaveRemnantItem() {
+      hoveredRemnantItem.value = null;
+      hoveredDescLines.value = [];
+      hoveredLoading.value = false;
+    }
 
     function closeRemnantScanner() {
       remnantOpen.value = false;
       remnantQuery.value = "";
-      hoveredRemnantItem.value = null;
+      onLeaveRemnantItem();
       if (Host.isElectron) {
         Host.sendEvent({
           name: "OVERLAY->MAIN::focus-game",
@@ -230,14 +256,14 @@ export default defineComponent({
     });
 
     watch(remnantQuery, () => {
-      hoveredRemnantItem.value = null;
+      onLeaveRemnantItem();
     });
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
       queuePricesFetch();
       remnantQuery.value = "";
-      hoveredRemnantItem.value = null;
+      onLeaveRemnantItem();
       remnantOpen.value = true;
       nextTick(() => {
         remnantInputRef.value?.focus();
@@ -292,7 +318,7 @@ export default defineComponent({
       if (active.value === false) {
         remnantOpen.value = false;
         remnantQuery.value = "";
-        hoveredRemnantItem.value = null;
+        onLeaveRemnantItem();
         for (const w of widgets.value) {
           if (w.wmFlags.includes("hide-on-blur")) {
             hide(w.wmId);
@@ -565,6 +591,10 @@ export default defineComponent({
       remnantQuery,
       remnantInputRef,
       hoveredRemnantItem,
+      hoveredDescLines,
+      hoveredLoading,
+      onHoverRemnantItem,
+      onLeaveRemnantItem,
       displayedRemnantItems,
       closeRemnantScanner,
     };
