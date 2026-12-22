@@ -409,15 +409,22 @@ export const usePoeninja = createGlobalState(() => {
         return leftDiv.max < rightDiv.min;
     }
   }
-  function matchOcrLinesToNinja(paragraphs: readonly string[]): Array<{
-    name: string;
-    ns: string;
-    exaltedValue: number;
-    divineValue: number;
-    url: string;
-  }> {
+  function matchOcrLinesToNinja(paragraphs: readonly string[]): {
+    loading: boolean;
+    items: Array<{
+      name: string;
+      ns: string;
+      exaltedValue: number;
+      divineValue: number;
+      url: string;
+    }>;
+  } {
     queuePricesFetch();
-    if (!PRICES_DB.length || !paragraphs.length) return [];
+    if (!PRICES_DB.length) {
+      void load(true);
+      return { loading: true, items: [] };
+    }
+    if (!paragraphs.length) return { loading: false, items: [] };
 
     const parsedLines = paragraphs
       .map((raw) => {
@@ -430,11 +437,12 @@ export const usePoeninja = createGlobalState(() => {
           .replace(/[^a-z0-9\s-]/g, " ")
           .replace(/\s+/g, " ")
           .trim();
-        return { qty, clean };
+        const words = clean.split(" ").filter((w) => w.length >= 3);
+        return { qty, clean, words };
       })
       .filter((entry) => entry.clean.length >= 4);
 
-    if (!parsedLines.length) return [];
+    if (!parsedLines.length) return { loading: false, items: [] };
 
     const found = new Map<
       string,
@@ -469,14 +477,28 @@ export const usePoeninja = createGlobalState(() => {
           .replace(/\s+/g, " ")
           .trim();
         if (normName.length < 4) continue;
+        const nameWords = normName.split(" ").filter((w) => w.length >= 3);
 
-        const matchedLine = parsedLines.find(
-          (entry) =>
+        const matchedLine = parsedLines.find((entry) => {
+          if (
             entry.clean.includes(normName) ||
             (entry.clean.length >= 6 &&
               normName.includes(entry.clean) &&
-              entry.clean.length >= normName.length * 0.72),
-        );
+              entry.clean.length >= normName.length * 0.72)
+          ) {
+            return true;
+          }
+          if (nameWords.length >= 2 && entry.words.length >= 2) {
+            const hits = nameWords.filter((nw) =>
+              entry.words.some(
+                (ew) =>
+                  ew === nw || (nw.length >= 5 && ew.startsWith(nw.slice(0, 4))),
+              ),
+            ).length;
+            return hits >= nameWords.length;
+          }
+          return false;
+        });
 
         if (matchedLine) {
           const totalDiv = primaryValue * matchedLine.qty;
@@ -498,7 +520,10 @@ export const usePoeninja = createGlobalState(() => {
       }
     }
 
-    return [...found.values()].sort((a, b) => b.divineValue - a.divineValue);
+    return {
+      loading: false,
+      items: [...found.values()].sort((a, b) => b.divineValue - a.divineValue),
+    };
   }
 
   setInterval(() => {
