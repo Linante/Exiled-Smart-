@@ -99,7 +99,13 @@
           </div>
         </div>
       </div>
-      <div class="mt-2 text-xs text-gray-400">
+      <div
+        v-if="remnantRawLines.length"
+        class="mt-1.5 truncate text-xs text-gray-500"
+      >
+        OCR read: {{ remnantRawLines.join(" | ") }}
+      </div>
+      <div class="mt-1 text-xs text-gray-400">
         Hotkey: Alt + V · Auto-closes in 15s
       </div>
     </div>
@@ -122,7 +128,6 @@
     </div>
   </div>
 </template>
-
 <script lang="ts">
 import {
   defineComponent,
@@ -154,31 +159,41 @@ export default defineComponent({
   },
   setup() {
     const { matchOcrLinesToNinja, queuePricesFetch } = usePoeninja();
-    const remnantResults = shallowRef<ReturnType<
-      typeof matchOcrLinesToNinja
-    > | null>(null);
+    const remnantResults = shallowRef<
+      ReturnType<typeof matchOcrLinesToNinja>["items"] | null
+    >(null);
+    const remnantRawLines = shallowRef<string[]>([]);
     const remnantError = shallowRef<string | null>(null);
     let remnantTimer: ReturnType<typeof setTimeout> | undefined;
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
-            if (
+      if (
         e.paragraphs[0] === "__ERR__:OCR_NOT_READY" ||
         e.paragraphs[0] === "__ERR__:OCR_DOWNLOADING"
       ) {
         remnantError.value =
           "Downloading OCR files (~12 MB) into AppData on first use... Wait 5 seconds and press Alt + V again.";
         remnantResults.value = [];
-      }
- else {
-        remnantError.value = null;
+        remnantRawLines.value = [];
+      } else {
+        remnantRawLines.value = e.paragraphs.slice(0, 8);
         queuePricesFetch();
-        remnantResults.value = matchOcrLinesToNinja(e.paragraphs);
+        const res = matchOcrLinesToNinja(e.paragraphs);
+        if (res.loading) {
+          remnantError.value =
+            "Loading poe.ninja prices into cache... Press Alt + V again in 2 seconds.";
+          remnantResults.value = [];
+        } else {
+          remnantError.value = null;
+          remnantResults.value = res.items;
+        }
       }
       if (remnantTimer) clearTimeout(remnantTimer);
       remnantTimer = setTimeout(() => {
         remnantResults.value = null;
         remnantError.value = null;
+        remnantRawLines.value = [];
       }, 15000);
     });
 
@@ -204,6 +219,7 @@ export default defineComponent({
         AppConfig().widgets = value;
       },
     });
+
     window.addEventListener("blur", () => {
       nextTick(() => {
         saveConfig();
@@ -283,7 +299,6 @@ export default defineComponent({
       });
       return readonly(size);
     })();
-
     function show(wmId: WMID) {
       bringToTop(wmId);
       const top = topmostOrExclusiveWidget.value;
@@ -498,6 +513,7 @@ export default defineComponent({
       isDev: import.meta.env.DEV,
       remnantResults,
       remnantError,
+      remnantRawLines,
     };
   },
 });
