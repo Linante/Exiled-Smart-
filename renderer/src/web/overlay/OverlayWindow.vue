@@ -30,6 +30,60 @@
       "
       >{{ logs }}</pre>
     <loading-animation />
+        <!-- Verisium Remnant OCR Price Scanner (Alt + V) -->
+    <div
+      v-if="remnantResults !== null"
+      class="widget-default-style mx-auto mt-6 rounded border border-emerald-600 bg-gray-900 p-3 text-sm text-gray-100 shadow-xl"
+      style="min-width: 24rem; max-width: 34rem; z-index: 999; position: absolute; left: 0; right: 0;"
+    >
+      <div class="flex items-center justify-between border-b border-gray-700 pb-1.5">
+        <span class="font-bold text-emerald-300">
+          Verisium Remnant Scanner (poe.ninja)
+        </span>
+        <button
+          class="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-700"
+          @click="remnantResults = null"
+        >
+          ✕
+        </button>
+      </div>
+      <div v-if="remnantResults.length === 0" class="mt-2 text-xs text-gray-400">
+        No matching priced items detected on screen. Make sure reward names are visible and press Alt + V again.
+      </div>
+      <div v-else class="mt-2 space-y-1">
+        <div
+          v-for="(entry, idx) in remnantResults.slice(0, 6)"
+          :key="entry.name"
+          class="flex items-center justify-between rounded px-2 py-1"
+          :class="
+            idx === 0
+              ? 'border border-emerald-500 bg-emerald-950 font-semibold text-white'
+              : 'bg-gray-800 text-gray-200'
+          "
+        >
+          <div class="flex items-center gap-2">
+            <span
+              v-if="idx === 0"
+              class="rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-black"
+            >
+              BEST
+            </span>
+            <span>{{ entry.name }}</span>
+          </div>
+          <div class="text-right font-mono text-xs">
+            <span v-if="entry.divineValue >= 0.9" class="font-bold text-amber-300">
+              {{ entry.divineValue }} div
+            </span>
+            <span v-else class="text-emerald-300">
+              {{ entry.exaltedValue }} ex
+            </span>
+          </div>
+        </div>
+      </div>
+      <div class="mt-2 text-xs text-gray-400">
+        Hotkey: Alt + V · Auto-closes in 15s
+      </div>
+    </div>
     <div
       v-if="showEditingNotification"
       class="widget-default-style mx-auto mt-6 bg-blue-600 p-6 text-center text-base"
