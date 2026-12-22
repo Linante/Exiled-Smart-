@@ -421,7 +421,7 @@ export const usePoeninja = createGlobalState(() => {
   } {
     queuePricesFetch();
     if (!PRICES_DB.length) {
-      void load(true);
+      load(true);
       return { loading: true, items: [] };
     }
     if (!paragraphs.length) return { loading: false, items: [] };
