@@ -128,6 +128,7 @@
     </div>
   </div>
 </template>
+
 <script lang="ts">
 import {
   defineComponent,
@@ -168,12 +169,17 @@ export default defineComponent({
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
+      const first = e.paragraphs[0] ?? "";
       if (
-        e.paragraphs[0] === "__ERR__:OCR_NOT_READY" ||
-        e.paragraphs[0] === "__ERR__:OCR_DOWNLOADING"
+        first === "__ERR__:OCR_NOT_READY" ||
+        first === "__ERR__:OCR_DOWNLOADING"
       ) {
         remnantError.value =
           "Downloading OCR files (~12 MB) into AppData on first use... Wait 5 seconds and press Alt + V again.";
+        remnantResults.value = [];
+        remnantRawLines.value = [];
+      } else if (first.startsWith("__ERR__:")) {
+        remnantError.value = first.replace("__ERR__:", "");
         remnantResults.value = [];
         remnantRawLines.value = [];
       } else {
@@ -219,7 +225,6 @@ export default defineComponent({
         AppConfig().widgets = value;
       },
     });
-
     window.addEventListener("blur", () => {
       nextTick(() => {
         saveConfig();
@@ -299,6 +304,7 @@ export default defineComponent({
       });
       return readonly(size);
     })();
+
     function show(wmId: WMID) {
       bringToTop(wmId);
       const top = topmostOrExclusiveWidget.value;
