@@ -87,8 +87,7 @@
         <div
           v-for="(entry, idx) in displayedRemnantItems.slice(0, 7)"
           :key="entry.name"
-          :title="hoveredDescLines.join('\n') || entry.description.join('\n') || entry.name"
-          class="cursor-help rounded px-2 py-1 transition-colors"
+          class="cursor-pointer rounded px-2 py-1 transition-colors"
           :class="
             hoveredRemnantItem?.name === entry.name
               ? 'border border-sky-400 bg-gray-700 text-white'
