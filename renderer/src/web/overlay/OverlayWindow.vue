@@ -36,8 +36,8 @@
       v-if="remnantOpen"
       class="widget-default-style mx-auto mt-6 rounded border border-emerald-600 bg-gray-900 p-3 text-sm text-gray-100 shadow-xl"
       style="
-        min-width: 25rem;
-        max-width: 34rem;
+        min-width: 26rem;
+        max-width: 36rem;
         z-index: 999;
         position: absolute;
         left: 0;
@@ -75,7 +75,7 @@
         v-if="remnantQuery.trim().length < 2"
         class="mt-2 text-xs text-gray-400"
       >
-        Start typing 2+ letters to check live poe.ninja prices (supports quantity like "3 chaos").
+        Start typing 2+ letters to check live poe.ninja prices (hover any item to see what it does).
       </div>
       <div
         v-else-if="displayedRemnantItems.length === 0"
@@ -87,37 +87,69 @@
         <div
           v-for="(entry, idx) in displayedRemnantItems.slice(0, 7)"
           :key="entry.name"
-          class="flex items-center justify-between rounded px-2 py-1"
+          :title="entry.description.join('\n') || entry.name"
+          class="cursor-help rounded px-2 py-1 transition-colors"
           :class="
-            idx === 0
-              ? 'border border-emerald-500 bg-emerald-950 font-semibold text-white'
-              : 'bg-gray-800 text-gray-200'
+            hoveredRemnantItem?.name === entry.name
+              ? 'border border-sky-400 bg-gray-700 text-white'
+              : idx === 0
+                ? 'border border-emerald-500 bg-emerald-950 font-semibold text-white'
+                : 'bg-gray-800 text-gray-200 hover:bg-gray-750'
           "
+          @mouseenter="hoveredRemnantItem = entry"
+          @mouseleave="hoveredRemnantItem = null"
         >
-          <div class="flex items-center gap-2">
-            <span
-              v-if="idx === 0"
-              class="rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-black"
-            >
-              TOP
-            </span>
-            <span>{{ entry.name }}</span>
-          </div>
-          <div class="text-right font-mono text-xs">
-            <span
-              v-if="entry.divineValue >= 0.9"
-              class="font-bold text-amber-300"
-            >
-              {{ entry.divineValue }} div
-            </span>
-            <span v-else class="text-emerald-300">
-              {{ entry.exaltedValue }} ex
-            </span>
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span
+                v-if="idx === 0"
+                class="rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-black"
+              >
+                TOP
+              </span>
+              <span>{{ entry.name }}</span>
+            </div>
+            <div class="text-right font-mono text-xs">
+              <span
+                v-if="entry.divineValue >= 0.9"
+                class="font-bold text-amber-300"
+              >
+                {{ entry.divineValue }} div
+              </span>
+              <span v-else class="text-emerald-300">
+                {{ entry.exaltedValue }} ex
+              </span>
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- In-game Item Description Panel on Hover -->
+      <div
+        v-if="hoveredRemnantItem"
+        class="mt-2 rounded border border-sky-700 bg-gray-950 p-2 text-xs text-gray-200"
+      >
+        <div class="font-semibold text-sky-300">
+          {{ hoveredRemnantItem.name }}
+        </div>
+        <div
+          v-if="hoveredRemnantItem.description.length"
+          class="mt-1 space-y-0.5 text-gray-300"
+        >
+          <div
+            v-for="(line, i) in hoveredRemnantItem.description"
+            :key="i"
+          >
+            {{ line }}
+          </div>
+        </div>
+        <div v-else class="mt-1 text-gray-500">
+          No extra description available in local item database.
+        </div>
+      </div>
+
       <div class="mt-1.5 text-xs text-gray-400">
-        Alt + V to open · Esc or ✕ to return to game
+        Alt + V to open · Hover item for stats · Esc or ✕ to close
       </div>
     </div>
 
@@ -174,10 +206,14 @@ export default defineComponent({
     const remnantOpen = shallowRef(false);
     const remnantQuery = shallowRef("");
     const remnantInputRef = shallowRef<HTMLInputElement | null>(null);
+    const hoveredRemnantItem = shallowRef<
+      ReturnType<typeof searchNinjaByName>[number] | null
+    >(null);
 
     function closeRemnantScanner() {
       remnantOpen.value = false;
       remnantQuery.value = "";
+      hoveredRemnantItem.value = null;
       if (Host.isElectron) {
         Host.sendEvent({
           name: "OVERLAY->MAIN::focus-game",
@@ -193,10 +229,15 @@ export default defineComponent({
       return searchNinjaByName(remnantQuery.value);
     });
 
+    watch(remnantQuery, () => {
+      hoveredRemnantItem.value = null;
+    });
+
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
       queuePricesFetch();
       remnantQuery.value = "";
+      hoveredRemnantItem.value = null;
       remnantOpen.value = true;
       nextTick(() => {
         remnantInputRef.value?.focus();
@@ -251,6 +292,7 @@ export default defineComponent({
       if (active.value === false) {
         remnantOpen.value = false;
         remnantQuery.value = "";
+        hoveredRemnantItem.value = null;
         for (const w of widgets.value) {
           if (w.wmFlags.includes("hide-on-blur")) {
             hide(w.wmId);
@@ -522,6 +564,7 @@ export default defineComponent({
       remnantOpen,
       remnantQuery,
       remnantInputRef,
+      hoveredRemnantItem,
       displayedRemnantItems,
       closeRemnantScanner,
     };
