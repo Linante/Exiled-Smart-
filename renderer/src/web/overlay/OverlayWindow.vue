@@ -31,44 +31,61 @@
     >
     <loading-animation />
 
-    <!-- Verisium Remnant OCR Price Scanner (Alt + V) -->
+    <!-- Verisium Remnant Price Lookup & OCR Scanner (Alt + V) -->
     <div
       v-if="remnantResults !== null"
       class="widget-default-style mx-auto mt-6 rounded border border-emerald-600 bg-gray-900 p-3 text-sm text-gray-100 shadow-xl"
       style="
-        min-width: 24rem;
+        min-width: 25rem;
         max-width: 34rem;
         z-index: 999;
         position: absolute;
         left: 0;
         right: 0;
       "
+      @mousedown.stop
+      @click.stop
     >
       <div
         class="flex items-center justify-between border-b border-gray-700 pb-1.5"
       >
         <span class="font-bold text-emerald-300">
-          Verisium Remnant Scanner (poe.ninja)
+          Verisium Remnant Lookup (poe.ninja)
         </span>
         <button
           class="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-700"
-          @click="remnantResults = null"
+          @click="closeRemnantScanner"
         >
           ✕
         </button>
       </div>
+
+      <!-- Instant Search Input -->
+      <div class="mt-2">
+        <input
+          ref="remnantInputRef"
+          v-model="remnantQuery"
+          type="text"
+          placeholder="Type reward name (e.g. swift, alloy, aldur, exalted)..."
+          class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1 text-xs text-white placeholder-gray-400 focus:border-emerald-500 focus:outline-none"
+          @keydown.esc="closeRemnantScanner"
+        />
+      </div>
+
       <div
-        v-if="remnantResults.length === 0"
+        v-if="displayedRemnantItems.length === 0"
         class="mt-2 text-xs text-amber-300"
       >
         {{
-          remnantError ||
-          "No matching priced items detected on screen. Make sure reward names are visible and press Alt + V again."
+          remnantQuery.trim().length >= 2
+            ? "No items matching your search on poe.ninja."
+            : remnantError ||
+              "OCR found no auto-match — type 2+ letters above to check price instantly."
         }}
       </div>
       <div v-else class="mt-2 space-y-1">
         <div
-          v-for="(entry, idx) in remnantResults.slice(0, 6)"
+          v-for="(entry, idx) in displayedRemnantItems.slice(0, 7)"
           :key="entry.name"
           class="flex items-center justify-between rounded px-2 py-1"
           :class="
@@ -103,10 +120,10 @@
         v-if="remnantRawLines.length"
         class="mt-1.5 truncate text-xs text-gray-500"
       >
-        OCR read: {{ remnantRawLines.join(" | ") }}
+        OCR: {{ remnantRawLines.join(" | ") }}
       </div>
       <div class="mt-1 text-xs text-gray-400">
-        Hotkey: Alt + V · Auto-closes in 15s
+        Alt + V to open · Esc or ✕ to close
       </div>
     </div>
 
@@ -159,23 +176,42 @@ export default defineComponent({
     DevWidget,
   },
   setup() {
-    const { matchOcrLinesToNinja, queuePricesFetch } = usePoeninja();
+    const { matchOcrLinesToNinja, searchNinjaByName, queuePricesFetch } =
+      usePoeninja();
     const remnantResults = shallowRef<
       ReturnType<typeof matchOcrLinesToNinja>["items"] | null
     >(null);
     const remnantRawLines = shallowRef<string[]>([]);
     const remnantError = shallowRef<string | null>(null);
+    const remnantQuery = shallowRef("");
+    const remnantInputRef = shallowRef<HTMLInputElement | null>(null);
     let remnantTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function closeRemnantScanner() {
+      remnantResults.value = null;
+      remnantError.value = null;
+      remnantRawLines.value = [];
+      remnantQuery.value = "";
+      if (remnantTimer) clearTimeout(remnantTimer);
+    }
+
+    const displayedRemnantItems = computed(() => {
+      if (remnantQuery.value.trim().length >= 2) {
+        return searchNinjaByName(remnantQuery.value);
+      }
+      return remnantResults.value ?? [];
+    });
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
+      remnantQuery.value = "";
       const first = e.paragraphs[0] ?? "";
       if (
         first === "__ERR__:OCR_NOT_READY" ||
         first === "__ERR__:OCR_DOWNLOADING"
       ) {
         remnantError.value =
-          "Downloading OCR files (~12 MB) into AppData on first use... Wait 5 seconds and press Alt + V again.";
+          "Downloading OCR files (~12 MB) into AppData... You can already type item names above.";
         remnantResults.value = [];
         remnantRawLines.value = [];
       } else if (first.startsWith("__ERR__:")) {
@@ -183,24 +219,27 @@ export default defineComponent({
         remnantResults.value = [];
         remnantRawLines.value = [];
       } else {
-        remnantRawLines.value = e.paragraphs.slice(0, 8);
+        remnantRawLines.value = e.paragraphs.slice(0, 6);
         queuePricesFetch();
         const res = matchOcrLinesToNinja(e.paragraphs);
         if (res.loading) {
           remnantError.value =
-            "Loading poe.ninja prices into cache... Press Alt + V again in 2 seconds.";
+            "Loading poe.ninja prices into cache... Type 2+ letters in 2 seconds.";
           remnantResults.value = [];
         } else {
           remnantError.value = null;
           remnantResults.value = res.items;
         }
       }
+      nextTick(() => {
+        remnantInputRef.value?.focus();
+      });
       if (remnantTimer) clearTimeout(remnantTimer);
       remnantTimer = setTimeout(() => {
-        remnantResults.value = null;
-        remnantError.value = null;
-        remnantRawLines.value = [];
-      }, 15000);
+        if (!remnantQuery.value) {
+          closeRemnantScanner();
+        }
+      }, 25000);
     });
 
     useLeagues().load();
@@ -520,6 +559,10 @@ export default defineComponent({
       remnantResults,
       remnantError,
       remnantRawLines,
+      remnantQuery,
+      remnantInputRef,
+      displayedRemnantItems,
+      closeRemnantScanner,
     };
   },
 });
