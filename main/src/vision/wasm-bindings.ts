@@ -1,4 +1,6 @@
 import fs from "fs/promises";
+import path from "path";
+import { pathToFileURL } from "url";
 import type { ImageData } from "./utils";
 
 let tessModule: any;
@@ -8,22 +10,22 @@ export let cv: any;
 const langMap = new Map([
   ["en", "eng"],
   ["ru", "rus"],
-  // ['cmn-Hant', 'chi_tra'],
 ]);
 
 export async function init(binDir: string) {
   if (process.platform !== "win32") {
-    // so far only tested on Windows with BGRA images
     throw new Error("Unsupported platform");
   }
 
-  const tessInstantiate = (
-    await import("file://" + binDir + "/tesseract-core-simd.js")
-  ).default;
+  const tessUrl = pathToFileURL(
+    path.join(binDir, "tesseract-core-simd.js"),
+  ).href;
+  const tessInstantiate = (await import(tessUrl)).default;
   tessModule = await tessInstantiate();
   tessApi = new tessModule.TessBaseAPI();
 
-  const cvPromise = (await import("file://" + binDir + "/opencv.js")).default;
+  const cvUrl = pathToFileURL(path.join(binDir, "opencv.js")).href;
+  const cvPromise = (await import(cvUrl)).default;
   cv = await cvPromise;
 }
 
@@ -32,7 +34,7 @@ export async function changeLanguage(lang: string, binDir: string) {
     throw new Error("Unsupported language");
   }
   lang = langMap.get(lang)!;
-  const langData = await fs.readFile(binDir + `/${lang}.traineddata`);
+  const langData = await fs.readFile(path.join(binDir, `${lang}.traineddata`));
   tessModule.FS.writeFile(`${lang}.traineddata`, langData);
   if (tessApi.Init(null, lang, tessModule.OEM_DEFAULT)) {
     throw new Error("Could not initialize tesseract.");
