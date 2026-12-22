@@ -31,9 +31,9 @@
     >
     <loading-animation />
 
-    <!-- Verisium Remnant Price Lookup & OCR Scanner (Alt + V) -->
+    <!-- Verisium Remnant & Quick Price Lookup (Alt + V) -->
     <div
-      v-if="remnantResults !== null"
+      v-if="remnantOpen"
       class="widget-default-style mx-auto mt-6 rounded border border-emerald-600 bg-gray-900 p-3 text-sm text-gray-100 shadow-xl"
       style="
         min-width: 25rem;
@@ -50,7 +50,7 @@
         class="flex items-center justify-between border-b border-gray-700 pb-1.5"
       >
         <span class="font-bold text-emerald-300">
-          Verisium Remnant Lookup (poe.ninja)
+          Quick Price Lookup (poe.ninja)
         </span>
         <button
           class="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-700"
@@ -60,28 +60,28 @@
         </button>
       </div>
 
-      <!-- Instant Search Input -->
       <div class="mt-2">
         <input
           ref="remnantInputRef"
           v-model="remnantQuery"
           type="text"
-          placeholder="Type reward name (e.g. swift, alloy, aldur, exalted)..."
-          class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1 text-xs text-white placeholder-gray-400 focus:border-emerald-500 focus:outline-none"
+          placeholder="Type item name or qty + name (e.g. swift, 3 regal, 6 whetstone)..."
+          class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-xs text-white placeholder-gray-400 focus:border-emerald-500 focus:outline-none"
           @keydown.esc="closeRemnantScanner"
         />
       </div>
 
       <div
-        v-if="displayedRemnantItems.length === 0"
+        v-if="remnantQuery.trim().length < 2"
+        class="mt-2 text-xs text-gray-400"
+      >
+        Start typing 2+ letters to check live poe.ninja prices (supports quantity like "3 chaos").
+      </div>
+      <div
+        v-else-if="displayedRemnantItems.length === 0"
         class="mt-2 text-xs text-amber-300"
       >
-        {{
-          remnantQuery.trim().length >= 2
-            ? "No items matching your search on poe.ninja."
-            : remnantError ||
-              "OCR found no auto-match — type 2+ letters above to check price instantly."
-        }}
+        No items matching "{{ remnantQuery }}" found on poe.ninja.
       </div>
       <div v-else class="mt-2 space-y-1">
         <div
@@ -99,7 +99,7 @@
               v-if="idx === 0"
               class="rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-black"
             >
-              BEST
+              TOP
             </span>
             <span>{{ entry.name }}</span>
           </div>
@@ -116,14 +116,8 @@
           </div>
         </div>
       </div>
-      <div
-        v-if="remnantRawLines.length"
-        class="mt-1.5 truncate text-xs text-gray-500"
-      >
-        OCR: {{ remnantRawLines.join(" | ") }}
-      </div>
-      <div class="mt-1 text-xs text-gray-400">
-        Alt + V to open · Esc or ✕ to close
+      <div class="mt-1.5 text-xs text-gray-400">
+        Alt + V to open · Esc or ✕ to return to game
       </div>
     </div>
 
@@ -176,70 +170,37 @@ export default defineComponent({
     DevWidget,
   },
   setup() {
-    const { matchOcrLinesToNinja, searchNinjaByName, queuePricesFetch } =
-      usePoeninja();
-    const remnantResults = shallowRef<
-      ReturnType<typeof matchOcrLinesToNinja>["items"] | null
-    >(null);
-    const remnantRawLines = shallowRef<string[]>([]);
-    const remnantError = shallowRef<string | null>(null);
+    const { searchNinjaByName, queuePricesFetch } = usePoeninja();
+    const remnantOpen = shallowRef(false);
     const remnantQuery = shallowRef("");
     const remnantInputRef = shallowRef<HTMLInputElement | null>(null);
-    let remnantTimer: ReturnType<typeof setTimeout> | undefined;
 
     function closeRemnantScanner() {
-      remnantResults.value = null;
-      remnantError.value = null;
-      remnantRawLines.value = [];
+      remnantOpen.value = false;
       remnantQuery.value = "";
-      if (remnantTimer) clearTimeout(remnantTimer);
+      if (Host.isElectron) {
+        Host.sendEvent({
+          name: "OVERLAY->MAIN::focus-game",
+          payload: undefined,
+        });
+      }
     }
 
     const displayedRemnantItems = computed(() => {
-      if (remnantQuery.value.trim().length >= 2) {
-        return searchNinjaByName(remnantQuery.value);
+      if (!remnantOpen.value || remnantQuery.value.trim().length < 2) {
+        return [];
       }
-      return remnantResults.value ?? [];
+      return searchNinjaByName(remnantQuery.value);
     });
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
+      queuePricesFetch();
       remnantQuery.value = "";
-      const first = e.paragraphs[0] ?? "";
-      if (
-        first === "__ERR__:OCR_NOT_READY" ||
-        first === "__ERR__:OCR_DOWNLOADING"
-      ) {
-        remnantError.value =
-          "Downloading OCR files (~12 MB) into AppData... You can already type item names above.";
-        remnantResults.value = [];
-        remnantRawLines.value = [];
-      } else if (first.startsWith("__ERR__:")) {
-        remnantError.value = first.replace("__ERR__:", "");
-        remnantResults.value = [];
-        remnantRawLines.value = [];
-      } else {
-        remnantRawLines.value = e.paragraphs.slice(0, 6);
-        queuePricesFetch();
-        const res = matchOcrLinesToNinja(e.paragraphs);
-        if (res.loading) {
-          remnantError.value =
-            "Loading poe.ninja prices into cache... Type 2+ letters in 2 seconds.";
-          remnantResults.value = [];
-        } else {
-          remnantError.value = null;
-          remnantResults.value = res.items;
-        }
-      }
+      remnantOpen.value = true;
       nextTick(() => {
         remnantInputRef.value?.focus();
       });
-      if (remnantTimer) clearTimeout(remnantTimer);
-      remnantTimer = setTimeout(() => {
-        if (!remnantQuery.value) {
-          closeRemnantScanner();
-        }
-      }, 25000);
     });
 
     useLeagues().load();
@@ -288,6 +249,8 @@ export default defineComponent({
       gameFocused.value = state.game;
 
       if (active.value === false) {
+        remnantOpen.value = false;
+        remnantQuery.value = "";
         for (const w of widgets.value) {
           if (w.wmFlags.includes("hide-on-blur")) {
             hide(w.wmId);
@@ -432,7 +395,7 @@ export default defineComponent({
       if (active.value || showEditingNotification.value || AppConfig().logKeys) {
         return true;
       }
-      if (remnantResults.value !== null) return true;
+      if (remnantOpen.value) return true;
       return visibilityState.value.some((w) => w.isVisible);
     });
 
@@ -556,9 +519,7 @@ export default defineComponent({
       ),
       registry,
       isDev: import.meta.env.DEV,
-      remnantResults,
-      remnantError,
-      remnantRawLines,
+      remnantOpen,
       remnantQuery,
       remnantInputRef,
       displayedRemnantItems,
