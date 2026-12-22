@@ -59,10 +59,12 @@
       </div>
       <div
         v-if="remnantResults.length === 0"
-        class="mt-2 text-xs text-gray-400"
+        class="mt-2 text-xs text-amber-300"
       >
-        No matching priced items detected on screen. Make sure reward names are
-        visible and press Alt + V again.
+        {{
+          remnantError ||
+          "No matching priced items detected on screen. Make sure reward names are visible and press Alt + V again."
+        }}
       </div>
       <div v-else class="mt-2 space-y-1">
         <div
@@ -120,6 +122,7 @@
     </div>
   </div>
 </template>
+
 <script lang="ts">
 import {
   defineComponent,
@@ -154,15 +157,24 @@ export default defineComponent({
     const remnantResults = shallowRef<ReturnType<
       typeof matchOcrLinesToNinja
     > | null>(null);
+    const remnantError = shallowRef<string | null>(null);
     let remnantTimer: ReturnType<typeof setTimeout> | undefined;
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
-      queuePricesFetch();
-      remnantResults.value = matchOcrLinesToNinja(e.paragraphs);
+      if (e.paragraphs[0] === "__ERR__:OCR_NOT_READY") {
+        remnantError.value =
+          "OCR engine not downloaded yet. Open EE2 Settings (Shift+Space) -> General -> Download OCR data (English).";
+        remnantResults.value = [];
+      } else {
+        remnantError.value = null;
+        queuePricesFetch();
+        remnantResults.value = matchOcrLinesToNinja(e.paragraphs);
+      }
       if (remnantTimer) clearTimeout(remnantTimer);
       remnantTimer = setTimeout(() => {
         remnantResults.value = null;
+        remnantError.value = null;
       }, 15000);
     });
 
@@ -188,7 +200,6 @@ export default defineComponent({
         AppConfig().widgets = value;
       },
     });
-
     window.addEventListener("blur", () => {
       nextTick(() => {
         saveConfig();
@@ -268,6 +279,7 @@ export default defineComponent({
       });
       return readonly(size);
     })();
+
     function show(wmId: WMID) {
       bringToTop(wmId);
       const top = topmostOrExclusiveWidget.value;
@@ -371,6 +383,7 @@ export default defineComponent({
       },
       { immediate: true },
     );
+
     const topmostWidget = computed<Widget>(() => {
       return AppConfig()
         .widgets.filter((w) => w.wmZorder !== "exclusive" && w.wmZorder != null)
@@ -480,6 +493,7 @@ export default defineComponent({
       registry,
       isDev: import.meta.env.DEV,
       remnantResults,
+      remnantError,
     };
   },
 });
