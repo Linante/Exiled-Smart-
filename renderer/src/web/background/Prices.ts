@@ -5,6 +5,7 @@ import { useLeagues } from "./Leagues";
 import { AppConfig } from "../Config";
 import { PriceCheckWidget } from "../overlay/widgets";
 import {
+  AUGMENT_DATA_BY_AUGMENT,
   BaseType,
   DropEntry,
   ITEM_BY_REF,
@@ -158,6 +159,25 @@ function describeBaseType(bt: BaseType): string[] {
 }
 
 function lookupItemDescription(rawName: string, nsHint: string): string[] {
+  const augList = AUGMENT_DATA_BY_AUGMENT?.[rawName];
+  if (augList && augList.length > 0) {
+    const augLines: string[] = [];
+    for (const aug of augList) {
+      const cats = aug.categories?.length
+        ? `[${aug.categories.join(", ")}] `
+        : "";
+      let statLine = aug.baseStat;
+      if (aug.values && aug.values.length > 0) {
+        let idx = 0;
+        statLine = statLine.replace(/#/g, () =>
+          String(aug.values[idx++] ?? "#"),
+        );
+      }
+      augLines.push(`${cats}${statLine}`);
+    }
+    if (augLines.length > 0) return augLines;
+  }
+
   const namespaces: Array<BaseType["namespace"]> =
     nsHint === "UNIQUE"
       ? ["UNIQUE", "ITEM"]
@@ -176,6 +196,91 @@ function lookupItemDescription(rawName: string, nsHint: string): string[] {
   return [];
 }
 
+const REMOTE_DESC_CACHE = new Map<string, string[]>();
+const REMOTE_DESC_INFLIGHT = new Map<string, Promise<string[]>>();
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#039;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&ndash;|&mdash;/gi, "-");
+}
+
+function parsePoe2DbCard(html: string): string[] {
+  const lines: string[] = [];
+  const blockRx =
+    /<div[^>]*class="[^"]*(?:explicitMod|implicitMod|enchantMod|secDescrText|descrText|property)[^"]*"[^>]*>([\s\S]*?)<\/div>/gi;
+
+  let m: RegExpExecArray | null;
+  while ((m = blockRx.exec(html)) !== null) {
+    const inner = m[1]
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<[^>]+>/g, " ");
+    const cleaned = decodeHtmlEntities(inner)
+      .split(/\r?\n/)
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      .filter((s) => s.length >= 3 && s.length <= 180);
+
+    for (const line of cleaned) {
+      if (
+        !/^(Requires|Item Level|Level:|Quality:|Stack Size:|Place into)/i.test(
+          line,
+        ) &&
+        !lines.includes(line)
+      ) {
+        lines.push(line);
+      }
+      if (lines.length >= 10) break;
+    }
+    if (lines.length >= 10) break;
+  }
+
+  return lines;
+}
+
+export async function fetchItemFullDescription(
+  rawName: string,
+  baseLines: string[],
+): Promise<string[]> {
+  if (REMOTE_DESC_CACHE.has(rawName)) {
+    return REMOTE_DESC_CACHE.get(rawName)!;
+  }
+  if (REMOTE_DESC_INFLIGHT.has(rawName)) {
+    return REMOTE_DESC_INFLIGHT.get(rawName)!;
+  }
+
+  const job = (async () => {
+    try {
+      const slug = encodeURIComponent(
+        rawName.trim().replace(/\s+/g, "_").replace(/['’]/g, ""),
+      );
+      const resp = await Host.proxy(`poe2db.tw/us/${slug}`);
+      const html = await resp.text();
+      const parsed = parsePoe2DbCard(html);
+      const merged = [...baseLines];
+      for (const line of parsed) {
+        if (!merged.includes(line)) {
+          merged.push(line);
+        }
+      }
+      const finalLines = merged.slice(0, 12);
+      REMOTE_DESC_CACHE.set(rawName, finalLines);
+      return finalLines;
+    } catch {
+      REMOTE_DESC_CACHE.set(rawName, baseLines);
+      return baseLines;
+    } finally {
+      REMOTE_DESC_INFLIGHT.delete(rawName);
+    }
+  })();
+
+  REMOTE_DESC_INFLIGHT.set(rawName, job);
+  return job;
+}
 export const usePoeninja = createGlobalState(() => {
   const leagues = useLeagues();
 
@@ -294,6 +399,7 @@ export const usePoeninja = createGlobalState(() => {
       isLoading.value = false;
     }
   }
+
   function queuePricesFetch() {
     lastInterestTime = Date.now();
     load();
@@ -482,6 +588,7 @@ export const usePoeninja = createGlobalState(() => {
   }
   function searchNinjaByName(query: string): Array<{
     name: string;
+    rawName: string;
     ns: string;
     exaltedValue: number;
     divineValue: number;
@@ -504,6 +611,7 @@ export const usePoeninja = createGlobalState(() => {
       string,
       {
         name: string;
+        rawName: string;
         ns: string;
         exaltedValue: number;
         divineValue: number;
@@ -531,12 +639,14 @@ export const usePoeninja = createGlobalState(() => {
         const displayName = qty > 1 ? `${qty}x ${rawName}` : rawName;
         const existing = found.get(displayName);
         if (!existing || divVal > existing.divineValue) {
+          const baseDesc = lookupItemDescription(rawName, ns);
           found.set(displayName, {
             name: displayName,
+            rawName,
             ns,
             exaltedValue: exVal,
             divineValue: divVal,
-            description: lookupItemDescription(rawName, ns),
+            description: REMOTE_DESC_CACHE.get(rawName) ?? baseDesc,
             url: `https://poe.ninja{selectedLeagueToUrl(false)}/${url}/${detailsId}`,
           });
         }
