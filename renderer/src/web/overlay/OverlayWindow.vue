@@ -244,6 +244,7 @@ export default defineComponent({
       }
       processing = false;
     }
+
     onMounted(() => {
       nextTick(() => {
         Host.sendEvent({
@@ -253,8 +254,156 @@ export default defineComponent({
         pushHostConfig();
       });
     });
-    // Логика размера окна, управления виджетами, хуки видимости и return-объект Vue-компонента
-    // Полную реализацию 3-й части смотрите в исходном репозитории OverlayWindow.vue
+
+    const size = (() => {
+      const size = shallowRef({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      window.addEventListener("resize", () => {
+        size.value = {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        };
+      });
+      return readonly(size);
+    })();
+    function show(wmId: WMID) {
+      bringToTop(wmId);
+      const top = topmostOrExclusiveWidget.value;
+      if (top.wmZorder === "exclusive") {
+        hide(top.wmId);
+      }
+      const target = widgets.value.find((w) => w.wmId === wmId);
+      if (target) target.wmWants = "show";
+    }
+
+    function hide(wmId: WMID) {
+      const target = widgets.value.find((w) => w.wmId === wmId);
+      if (target) target.wmWants = "hide";
+    }
+
+    function remove(wmId: WMID) {
+      widgets.value = widgets.value.filter((w) => w.wmId !== wmId);
+    }
+
+    function setFlag(
+      wmId: WMID,
+      flag: Widget["wmFlags"][number],
+      state: boolean,
+    ) {
+      const widget = AppConfig().widgets.find((w) => w.wmId === wmId)!;
+      const exists = widget.wmFlags.includes(flag);
+      if (!state && exists) {
+        widget.wmFlags = widget.wmFlags.filter((f) => f !== flag);
+        return true;
+      }
+      if (state && !exists) {
+        widget.wmFlags.push(flag);
+        return true;
+      }
+      return false;
+    }
+
+    function bringToTop(wmId: WMID) {
+      if (wmId === topmostWidget.value.wmId) return;
+      const widget = AppConfig().widgets.find((w) => w.wmId === wmId)!;
+      if (widget.wmZorder !== "exclusive") {
+        widget.wmZorder = (topmostWidget.value.wmZorder as number) + 1;
+      }
+    }
+
+    function create(wmType: Widget["wmType"]) {
+      const nextId = Math.max(0, ...AppConfig().widgets.map((w) => w.wmId)) + 1;
+      AppConfig().widgets.push({
+        wmId: nextId,
+        wmType,
+        wmTitle: "",
+        wmWants: "hide",
+        wmZorder: null,
+        wmFlags: ["uninitialized"],
+      });
+    }
+
+    const visibilityState = computed(() => {
+      let exclusive = AppConfig().widgets.find(
+        (w) => w.wmZorder === "exclusive" && w.wmWants === "show",
+      );
+      if (
+        !active.value &&
+        exclusive &&
+        exclusive.wmFlags.includes("invisible-on-blur")
+      ) {
+        exclusive = undefined;
+      }
+
+      return AppConfig().widgets.map((w) => ({
+        wmId: w.wmId,
+        isVisible: hideUI.value
+          ? active.value &&
+            w.wmWants === "show" &&
+            w.wmFlags.includes("ignore-ui-visibility")
+          : !active.value && w.wmFlags.includes("invisible-on-blur")
+            ? false
+            : exclusive
+              ? w === exclusive
+              : w.wmWants === "show",
+      }));
+    });
+
+    const isOverlayVisible = computed(() => {
+      if (!Host.isElectron) return true;
+      if (active.value || showEditingNotification.value || AppConfig().logKeys) {
+        return true;
+      }
+      if (remnantResults.value !== null) return true;
+      return visibilityState.value.some((w) => w.isVisible);
+    });
+
+    watch(
+      isOverlayVisible,
+      (curr, prev) => {
+        if (curr === prev) return;
+        Host.sendEvent({
+          name: "OVERLAY->MAIN::render-state",
+          payload: { shouldShow: curr },
+        });
+      },
+      { immediate: true },
+    );
+    const topmostWidget = computed<Widget>(() => {
+      return AppConfig()
+        .widgets.filter((w) => w.wmZorder !== "exclusive" && w.wmZorder != null)
+        .sort((a, b) => (b.wmZorder as number) - (a.wmZorder as number))[0];
+    });
+
+    const topmostOrExclusiveWidget = computed<Widget>(() => {
+      const exclusive = AppConfig().widgets.find(
+        (w) => w.wmZorder === "exclusive" && w.wmWants === "show",
+      );
+      return exclusive || topmostWidget.value;
+    });
+
+    watch(
+      topmostOrExclusiveWidget,
+      (curr, prev) => {
+        showEditingNotification.value = curr.wmType === "settings";
+        if (
+          prev &&
+          prev.wmZorder === "exclusive" &&
+          prev.wmType !== "settings"
+        ) {
+          saveConfig();
+        }
+      },
+      { immediate: false },
+    );
+
+    const poePanelWidth = computed(() => {
+      if (!Host.isElectron) return 0;
+      return size.value.height * (986 / 1600);
+    });
+
     provide<WidgetManager>("wm", {
       poePanelWidth,
       size,
@@ -267,6 +416,51 @@ export default defineComponent({
       create,
       setFlag,
     });
+
+    function handleBackgroundClick() {
+      if (AppConfig().overlayAlwaysClose) {
+        Host.sendEvent({
+          name: "OVERLAY->MAIN::focus-game",
+          payload: undefined,
+        });
+      } else if (!Host.isElectron) {
+        const current = topmostOrExclusiveWidget.value;
+        if (current.wmZorder === "exclusive") {
+          hide(current.wmId);
+        }
+      } else if (AppConfig().overlayBackgroundClose) {
+        Host.sendEvent({
+          name: "OVERLAY->MAIN::focus-game",
+          payload: undefined,
+        });
+      }
+    }
+
+    const overlayBackground = computed<string | undefined>(() => {
+      if (!active.value) return undefined;
+      return AppConfig().overlayBackground;
+    });
+
+    function isVisible(wmId: WMID): boolean {
+      return visibilityState.value.find((w) => w.wmId === wmId)!.isVisible;
+    }
+
+    document.addEventListener("click", (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.type === "file") {
+        showEditingNotification.value = true;
+      }
+    });
+
+    function sliceLastLines(text: string, numLines: number) {
+      let idx = text.length - 1;
+      for (let i = 0; i < numLines; i++) {
+        idx = text.lastIndexOf("\n", idx - 1);
+        if (idx === -1) return text;
+      }
+      return text.slice(idx + 1);
+    }
+
+    const { t } = useI18n();
 
     return {
       t,
