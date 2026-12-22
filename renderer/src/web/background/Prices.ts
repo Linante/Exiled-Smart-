@@ -50,13 +50,9 @@ interface NinjaXchgRates {
 }
 
 type PriceDatabase = Array<{
-  // My namespace for searching
   ns: string;
-  // If db is from the currency exchange (cx)
   cx: boolean;
-  // base url on ninja
   url: string;
-  // json blob data
   lines: string;
 }>;
 const RETRY_INTERVAL_MS = 4 * 60 * 1000;
@@ -112,7 +108,6 @@ export const DivCurrency: CoreCurrency = {
 export const usePoeninja = createGlobalState(() => {
   const leagues = useLeagues();
 
-  // TODO: move out of here
   const ITEM_DROP = shallowRef<DropEntry[]>([]);
 
   const availableCoreCurrencies = shallowRef<CoreCurrency[]>([]);
@@ -136,13 +131,7 @@ export const usePoeninja = createGlobalState(() => {
     return listed;
   });
 
-  /**
-   * core/div
-   */
   const xchgRate = shallowRef<number | undefined>(undefined);
-  /**
-   * Current core currency
-   */
   const xchgRateCurrency = shallowRef<"chaos" | "exalted" | undefined>(
     undefined,
   );
@@ -208,7 +197,6 @@ export const usePoeninja = createGlobalState(() => {
 
       PRICES_DB = splitJsonBlob(jsonBlob, ninjaSchema);
 
-      // TODO: update to search for requested currency instead of divine
       const divineRates = ninjaXchg.rates;
       const preferred = selectedCoreCurrency.value;
 
@@ -226,7 +214,6 @@ export const usePoeninja = createGlobalState(() => {
         }
       }
 
-      // Clear cache
       priceCache = new Map<string, CurrencyValue>();
 
       lastUpdateTime = Date.now();
@@ -236,7 +223,6 @@ export const usePoeninja = createGlobalState(() => {
       isLoading.value = false;
     }
   }
-
   function queuePricesFetch() {
     lastInterestTime = Date.now();
     load();
@@ -262,7 +248,6 @@ export const usePoeninja = createGlobalState(() => {
   }
 
   function findPriceByQuery(query: DbQuery) {
-    // NOTE: order of keys is important
     const searchString = JSON.stringify({
       name: query.name,
       variant: query.variant,
@@ -284,17 +269,12 @@ export const usePoeninja = createGlobalState(() => {
       return {
         ...info,
         cx,
-        url: `https://poe.ninja/poe2/economy/${selectedLeagueToUrl(false)}/${url}/${info.detailsId}`,
+        url: `https://poe.ninja{selectedLeagueToUrl(false)}/${url}/${info.detailsId}`,
       };
     }
     return null;
   }
 
-  /**
-   * Converts item value from divines to current core currency
-   * @param value item value in divines
-   * @returns Value in core currency or div
-   */
   function autoCurrency(
     value: number | [number, number],
     coreOnly: boolean = false,
@@ -315,7 +295,6 @@ export const usePoeninja = createGlobalState(() => {
           currency: selectedCoreCurrency.value.id,
         };
       }
-      // this should never run, assuming we have loaded a currency
       return { min: value[0], max: value[1], currency: "div" };
     }
     const coreValue = divineToCore(value);
@@ -337,7 +316,6 @@ export const usePoeninja = createGlobalState(() => {
         currency: selectedCoreCurrency.value.id,
       };
     }
-    // this should never run, assuming we have loaded a currency
     return { min: value, max: value, currency: "div" };
   }
 
@@ -346,7 +324,6 @@ export const usePoeninja = createGlobalState(() => {
   }
 
   function cachedCurrencyByQuery(query: DbQuery, count: number) {
-    // variant should always be undefined for currencies
     const key = `${query.ns}:${query.name}:${query.variant ?? ""}:${count}`;
     if (priceCache.has(key)) {
       return priceCache.get(key)!;
@@ -432,26 +409,7 @@ export const usePoeninja = createGlobalState(() => {
         return leftDiv.max < rightDiv.min;
     }
   }
-
-  setInterval(() => {
-    load();
-  }, RETRY_INTERVAL_MS);
-
-  watch(leagues.selectedId, () => {
-    xchgRate.value = undefined;
-    PRICES_DB = [];
-    load(true);
-  });
-
-  watch(selectedCoreCurrencyId, (curr, prev) => {
-    if (curr === prev) return;
-    xchgRateCurrency.value = curr ?? "exalted";
-    xchgRate.value = undefined;
-    PRICES_DB = [];
-    load(true);
-  });
-
-    function matchOcrLinesToNinja(paragraphs: readonly string[]): Array<{
+  function matchOcrLinesToNinja(paragraphs: readonly string[]): Array<{
     name: string;
     ns: string;
     exaltedValue: number;
@@ -461,17 +419,22 @@ export const usePoeninja = createGlobalState(() => {
     queuePricesFetch();
     if (!PRICES_DB.length || !paragraphs.length) return [];
 
-    const cleanedLines = paragraphs
-      .map((line) =>
-        line
+    const parsedLines = paragraphs
+      .map((raw) => {
+        const qtyMatch = raw.match(/(?:^|\s)(\d+)\s*[xх]\s+(.+)$/i);
+        const qty = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
+        const textPart = qtyMatch ? qtyMatch[2] : raw;
+        const clean = textPart
           .toLowerCase()
-          .replace(/[^a-z0-9'\s-]/g, " ")
+          .replace(/['’`]/g, "")
+          .replace(/[^a-z0-9\s-]/g, " ")
           .replace(/\s+/g, " ")
-          .trim(),
-      )
-      .filter((line) => line.length >= 4);
+          .trim();
+        return { qty, clean };
+      })
+      .filter((entry) => entry.clean.length >= 4);
 
-    if (!cleanedLines.length) return [];
+    if (!parsedLines.length) return [];
 
     const found = new Map<
       string,
@@ -499,24 +462,32 @@ export const usePoeninja = createGlobalState(() => {
           continue;
         }
 
-        const normName = rawName.toLowerCase().replace(/[^a-z0-9'\s-]/g, " ").replace(/\s+/g, " ").trim();
+        const normName = rawName
+          .toLowerCase()
+          .replace(/['’`]/g, "")
+          .replace(/[^a-z0-9\s-]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
         if (normName.length < 4) continue;
 
-        const isMatched = cleanedLines.some(
-          (ocrLine) =>
-            ocrLine.includes(normName) ||
-            (ocrLine.length >= 6 &&
-              normName.includes(ocrLine) &&
-              ocrLine.length >= normName.length * 0.72),
+        const matchedLine = parsedLines.find(
+          (entry) =>
+            entry.clean.includes(normName) ||
+            (entry.clean.length >= 6 &&
+              normName.includes(entry.clean) &&
+              entry.clean.length >= normName.length * 0.72),
         );
 
-        if (isMatched) {
-          const divVal = Math.round(primaryValue * 100) / 100;
-          const exVal = Math.round(primaryValue * rate * 10) / 10;
-          const existing = found.get(rawName);
+        if (matchedLine) {
+          const totalDiv = primaryValue * matchedLine.qty;
+          const divVal = Math.round(totalDiv * 100) / 100;
+          const exVal = Math.round(totalDiv * rate * 10) / 10;
+          const displayName =
+            matchedLine.qty > 1 ? `${matchedLine.qty}x ${rawName}` : rawName;
+          const existing = found.get(displayName);
           if (!existing || divVal > existing.divineValue) {
-            found.set(rawName, {
-              name: rawName,
+            found.set(displayName, {
+              name: displayName,
               ns,
               exaltedValue: exVal,
               divineValue: divVal,
@@ -530,6 +501,24 @@ export const usePoeninja = createGlobalState(() => {
     return [...found.values()].sort((a, b) => b.divineValue - a.divineValue);
   }
 
+  setInterval(() => {
+    load();
+  }, RETRY_INTERVAL_MS);
+
+  watch(leagues.selectedId, () => {
+    xchgRate.value = undefined;
+    PRICES_DB = [];
+    load(true);
+  });
+
+  watch(selectedCoreCurrencyId, (curr, prev) => {
+    if (curr === prev) return;
+    xchgRateCurrency.value = curr ?? "exalted";
+    xchgRate.value = undefined;
+    PRICES_DB = [];
+    load(true);
+  });
+
   return {
     xchgRate: readonly(xchgRate),
     xchgRateCurrency: readonly(selectedCoreCurrency),
@@ -541,7 +530,6 @@ export const usePoeninja = createGlobalState(() => {
     initialLoading: () => isLoading.value && !PRICES_DB.length,
     availableCoreCurrencies: readonly(availableCoreCurrencies),
     ITEM_DROP,
-    // math
     addPrice,
     subtractPrice,
     comparePrice,
@@ -616,7 +604,6 @@ export function displayRounding(
   }
   if (truncateLargeNumbers && Math.abs(value) > 2250) {
     if (Math.abs(value) < 1_050_000) {
-      // keep 1 decimal 12324 -> 12.3k
       return (
         Number((value / 1000).toFixed(1))
           .toString()
@@ -646,7 +633,6 @@ export function displayRounding(
   return Math.round(value).toString();
 }
 
-// Disable since this is export for tests
 // eslint-disable-next-line @typescript-eslint/naming-convention
 export const __testExports = {
   parseXchg,
