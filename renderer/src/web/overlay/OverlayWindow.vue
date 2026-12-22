@@ -162,11 +162,15 @@ export default defineComponent({
 
     Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
       if (e.target !== "verisium-remnant") return;
-      if (e.paragraphs[0] === "__ERR__:OCR_NOT_READY") {
+            if (
+        e.paragraphs[0] === "__ERR__:OCR_NOT_READY" ||
+        e.paragraphs[0] === "__ERR__:OCR_DOWNLOADING"
+      ) {
         remnantError.value =
-          "OCR engine not downloaded yet. Open EE2 Settings (Shift+Space) -> General -> Download OCR data (English).";
+          "Downloading OCR files (~12 MB) into AppData on first use... Wait 5 seconds and press Alt + V again.";
         remnantResults.value = [];
-      } else {
+      }
+ else {
         remnantError.value = null;
         queuePricesFetch();
         remnantResults.value = matchOcrLinesToNinja(e.paragraphs);
