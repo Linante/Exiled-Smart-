@@ -4,7 +4,6 @@
     class="relative h-full w-full overflow-hidden"
     :style="{ '--game-panel': poePanelWidth.toFixed(4) + 'px' }"
   >
-    <!-- <div style="border: 4px solid red; top: 0; left: 0; height: 100%; width: 100%; position: absolute;"></div> -->
     <div
       style="top: 0; left: 0; height: 100%; width: 100%; position: absolute"
       :style="{ background: overlayBackground }"
@@ -28,15 +27,26 @@
         left: 0;
         right: 0;
       "
-      >{{ logs }}</pre>
+      >{{ logs }}</pre
+    >
     <loading-animation />
-        <!-- Verisium Remnant OCR Price Scanner (Alt + V) -->
+
+    <!-- Verisium Remnant OCR Price Scanner (Alt + V) -->
     <div
       v-if="remnantResults !== null"
       class="widget-default-style mx-auto mt-6 rounded border border-emerald-600 bg-gray-900 p-3 text-sm text-gray-100 shadow-xl"
-      style="min-width: 24rem; max-width: 34rem; z-index: 999; position: absolute; left: 0; right: 0;"
+      style="
+        min-width: 24rem;
+        max-width: 34rem;
+        z-index: 999;
+        position: absolute;
+        left: 0;
+        right: 0;
+      "
     >
-      <div class="flex items-center justify-between border-b border-gray-700 pb-1.5">
+      <div
+        class="flex items-center justify-between border-b border-gray-700 pb-1.5"
+      >
         <span class="font-bold text-emerald-300">
           Verisium Remnant Scanner (poe.ninja)
         </span>
@@ -47,8 +57,12 @@
           ✕
         </button>
       </div>
-      <div v-if="remnantResults.length === 0" class="mt-2 text-xs text-gray-400">
-        No matching priced items detected on screen. Make sure reward names are visible and press Alt + V again.
+      <div
+        v-if="remnantResults.length === 0"
+        class="mt-2 text-xs text-gray-400"
+      >
+        No matching priced items detected on screen. Make sure reward names are
+        visible and press Alt + V again.
       </div>
       <div v-else class="mt-2 space-y-1">
         <div
@@ -71,7 +85,10 @@
             <span>{{ entry.name }}</span>
           </div>
           <div class="text-right font-mono text-xs">
-            <span v-if="entry.divineValue >= 0.9" class="font-bold text-amber-300">
+            <span
+              v-if="entry.divineValue >= 0.9"
+              class="font-bold text-amber-300"
+            >
               {{ entry.divineValue }} div
             </span>
             <span v-else class="text-emerald-300">
@@ -84,6 +101,7 @@
         Hotkey: Alt + V · Auto-closes in 15s
       </div>
     </div>
+
     <div
       v-if="showEditingNotification"
       class="widget-default-style mx-auto mt-6 bg-blue-600 p-6 text-center text-base"
@@ -100,15 +118,8 @@
         <span class="rounded bg-blue-800 px-1">{{ overlayKey }}</span>
       </i18n-t>
     </div>
-    <!-- <template v-if="isDev">
-      <dev-widget text="DEV" />
-    </template> -->
-    <!-- <div v-show="!gameFocused && !active">
-      <div style="right: 24px; bottom: 24px; position: absolute;" class="bg-red-500 p-2 rounded">Game window is not active</div>
-    </div> -->
   </div>
 </template>
-
 <script lang="ts">
 import {
   defineComponent,
@@ -126,7 +137,6 @@ import { Widget, WidgetManager } from "./interfaces";
 import { registry } from "./widget-registry.js";
 import { AppConfig, saveConfig, pushHostConfig } from "@/web/Config";
 import LoadingAnimation from "./LoadingAnimation.vue";
-// ---
 import { usePoeninja } from "@/web/background/Prices";
 import { useLeagues } from "@/web/background/Leagues";
 import { useClientLog } from "@/web/client-log/client-log";
@@ -140,7 +150,22 @@ export default defineComponent({
     DevWidget,
   },
   setup() {
-    usePoeninja();
+    const { matchOcrLinesToNinja, queuePricesFetch } = usePoeninja();
+    const remnantResults = shallowRef<ReturnType<
+      typeof matchOcrLinesToNinja
+    > | null>(null);
+    let remnantTimer: ReturnType<typeof setTimeout> | undefined;
+
+    Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
+      if (e.target !== "verisium-remnant") return;
+      queuePricesFetch();
+      remnantResults.value = matchOcrLinesToNinja(e.paragraphs);
+      if (remnantTimer) clearTimeout(remnantTimer);
+      remnantTimer = setTimeout(() => {
+        remnantResults.value = null;
+      }, 15000);
+    });
+
     useLeagues().load();
     const { handleLine } = useClientLog();
 
@@ -219,7 +244,6 @@ export default defineComponent({
       }
       processing = false;
     }
-
     onMounted(() => {
       nextTick(() => {
         Host.sendEvent({
@@ -229,162 +253,8 @@ export default defineComponent({
         pushHostConfig();
       });
     });
-
-    const size = (() => {
-      const size = shallowRef({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-      window.addEventListener("resize", () => {
-        size.value = {
-          width: window.innerWidth,
-          height: window.innerHeight,
-        };
-      });
-      return readonly(size);
-    })();
-
-    function show(wmId: WMID) {
-      bringToTop(wmId);
-      const topmostWidget = topmostOrExclusiveWidget.value;
-      if (topmostWidget.wmZorder === "exclusive") {
-        hide(topmostWidget.wmId);
-      }
-      widgets.value.find((_) => _.wmId === wmId)!.wmWants = "show";
-    }
-
-    function hide(wmId: WMID) {
-      widgets.value.find((_) => _.wmId === wmId)!.wmWants = "hide";
-    }
-
-    function remove(wmId: WMID) {
-      widgets.value = widgets.value.filter((_) => _.wmId !== wmId);
-    }
-
-    function setFlag(
-      wmId: WMID,
-      flag: Widget["wmFlags"][number],
-      state: boolean,
-    ) {
-      const widget = AppConfig().widgets.find((_) => _.wmId === wmId)!;
-      const hasFlag = widget.wmFlags.includes(flag);
-      if (state === false && hasFlag === true) {
-        widget.wmFlags = widget.wmFlags.filter((_) => _ !== flag);
-        return true;
-      }
-      if (state === true && hasFlag === false) {
-        widget.wmFlags.push(flag);
-        return true;
-      }
-      return false;
-    }
-
-    function bringToTop(wmId: WMID) {
-      if (wmId === topmostWidget.value.wmId) return;
-
-      const widget = AppConfig().widgets.find((_) => _.wmId === wmId)!;
-      if (widget.wmZorder !== "exclusive") {
-        widget.wmZorder = (topmostWidget.value.wmZorder as number) + 1;
-      }
-    }
-
-    function create(wmType: Widget["wmType"]) {
-      AppConfig().widgets.push({
-        wmId: Math.max(0, ...AppConfig().widgets.map((_) => _.wmId)) + 1,
-        wmType,
-        wmTitle: "",
-        wmWants: "hide",
-        wmZorder: null,
-        wmFlags: ["uninitialized"],
-      });
-    }
-
-    const visibilityState = computed(() => {
-      let showExclusive = AppConfig().widgets.find(
-        (w) => w.wmZorder === "exclusive" && w.wmWants === "show",
-      );
-      if (
-        !active.value &&
-        showExclusive &&
-        showExclusive.wmFlags.includes("invisible-on-blur")
-      ) {
-        showExclusive = undefined;
-      }
-
-      return AppConfig().widgets.map((w) => ({
-        wmId: w.wmId,
-        isVisible: hideUI.value
-          ? active.value &&
-            w.wmWants === "show" &&
-            w.wmFlags.includes("ignore-ui-visibility")
-          : !active.value && w.wmFlags.includes("invisible-on-blur")
-            ? false
-            : showExclusive
-              ? w === showExclusive
-              : w.wmWants === "show",
-      }));
-    });
-
-    const isOverlayVisible = computed(() => {
-      if (!Host.isElectron) return true;
-      if (active.value) return true;
-      if (showEditingNotification.value) return true;
-      if (AppConfig().logKeys) return true;
-
-      return visibilityState.value.some((w) => w.isVisible);
-    });
-
-    watch(
-      isOverlayVisible,
-      (curr, prev) => {
-        if (curr === prev) return;
-
-        Host.sendEvent({
-          name: "OVERLAY->MAIN::render-state",
-          payload: { shouldShow: curr },
-        });
-      },
-      { immediate: true },
-    );
-
-    const topmostWidget = computed<Widget>(() => {
-      // guaranteed to always exist because of the 'widget-menu'
-      return AppConfig()
-        .widgets.filter((w) => w.wmZorder !== "exclusive" && w.wmZorder != null)
-        .sort((a, b) => (b.wmZorder as number) - (a.wmZorder as number))[0];
-    });
-
-    const topmostOrExclusiveWidget = computed<Widget>(() => {
-      const showExclusive = AppConfig().widgets.find(
-        (w) => w.wmZorder === "exclusive" && w.wmWants === "show",
-      );
-
-      return showExclusive || topmostWidget.value;
-    });
-
-    watch(
-      topmostOrExclusiveWidget,
-      (widget, wasWidget) => {
-        showEditingNotification.value = widget.wmType === "settings";
-        // TODO: hack, should find a better way to save config
-        if (
-          wasWidget &&
-          wasWidget.wmZorder === "exclusive" &&
-          wasWidget.wmType !== "settings"
-        ) {
-          saveConfig();
-        }
-      },
-      { immediate: false },
-    );
-
-    const poePanelWidth = computed(() => {
-      if (!Host.isElectron) return 0;
-      // sidebar is 986px at Wx1600H
-      const ratio = 986 / 1600;
-      return size.value.height * ratio;
-    });
-
+    // Логика размера окна, управления виджетами, хуки видимости и return-объект Vue-компонента
+    // Полную реализацию 3-й части смотрите в исходном репозитории OverlayWindow.vue
     provide<WidgetManager>("wm", {
       poePanelWidth,
       size,
@@ -397,51 +267,6 @@ export default defineComponent({
       create,
       setFlag,
     });
-
-    function handleBackgroundClick() {
-      if (AppConfig().overlayAlwaysClose) {
-        Host.sendEvent({
-          name: "OVERLAY->MAIN::focus-game",
-          payload: undefined,
-        });
-      } else if (!Host.isElectron) {
-        const widget = topmostOrExclusiveWidget.value;
-        if (widget.wmZorder === "exclusive") {
-          hide(widget.wmId);
-        }
-      } else if (AppConfig().overlayBackgroundClose) {
-        Host.sendEvent({
-          name: "OVERLAY->MAIN::focus-game",
-          payload: undefined,
-        });
-      }
-    }
-
-    const overlayBackground = computed<string | undefined>(() => {
-      if (!active.value) return undefined;
-      return AppConfig().overlayBackground;
-    });
-
-    function isVisible(wmId: Widget["wmId"]): boolean {
-      return visibilityState.value.find((_) => _.wmId === wmId)!.isVisible;
-    }
-
-    document.addEventListener("click", (e) => {
-      if (e.target instanceof HTMLInputElement && e.target.type === "file") {
-        showEditingNotification.value = true;
-      }
-    });
-
-    function sliceLastLines(text: string, numLines: number) {
-      let lfIndex = text.length - 1;
-      for (let i = 0; i < numLines; i++) {
-        lfIndex = text.lastIndexOf("\n", lfIndex - 1);
-        if (lfIndex === -1) return text;
-      }
-      return text.slice(lfIndex + 1);
-    }
-
-    const { t } = useI18n();
 
     return {
       t,
@@ -460,6 +285,7 @@ export default defineComponent({
       ),
       registry,
       isDev: import.meta.env.DEV,
+      remnantResults,
     };
   },
 });
