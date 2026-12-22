@@ -409,123 +409,6 @@ export const usePoeninja = createGlobalState(() => {
         return leftDiv.max < rightDiv.min;
     }
   }
-  function matchOcrLinesToNinja(paragraphs: readonly string[]): {
-    loading: boolean;
-    items: Array<{
-      name: string;
-      ns: string;
-      exaltedValue: number;
-      divineValue: number;
-      url: string;
-    }>;
-  } {
-    queuePricesFetch();
-    if (!PRICES_DB.length) {
-      load(true);
-      return { loading: true, items: [] };
-    }
-    if (!paragraphs.length) return { loading: false, items: [] };
-
-    const parsedLines = paragraphs
-      .map((raw) => {
-        const qtyMatch = raw.match(/(?:^|\s)(\d+)\s*[xх]\s+(.+)$/i);
-        const qty = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
-        const textPart = qtyMatch ? qtyMatch[2] : raw;
-        const clean = textPart
-          .toLowerCase()
-          .replace(/['’`]/g, "")
-          .replace(/[^a-z0-9\s-]/g, " ")
-          .replace(/\s+/g, " ")
-          .trim();
-        const words = clean.split(" ").filter((w) => w.length >= 3);
-        return { qty, clean, words };
-      })
-      .filter((entry) => entry.clean.length >= 4);
-
-    if (!parsedLines.length) return { loading: false, items: [] };
-
-    const found = new Map<
-      string,
-      {
-        name: string;
-        ns: string;
-        exaltedValue: number;
-        divineValue: number;
-        url: string;
-      }
-    >();
-
-    const rate = xchgRate.value || 100;
-    const itemEntryRx =
-      /"name":"([^"]+)"(?:,"variant":"([^"]*)")?,"primaryValue":([0-9.]+),"detailsId":"([^"]+)"/g;
-
-    for (const { ns, url, lines } of PRICES_DB) {
-      itemEntryRx.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = itemEntryRx.exec(lines)) !== null) {
-        const rawName = match[1];
-        const primaryValue = parseFloat(match[3]);
-        const detailsId = match[4];
-        if (!rawName || rawName.length < 4 || !Number.isFinite(primaryValue)) {
-          continue;
-        }
-
-        const normName = rawName
-          .toLowerCase()
-          .replace(/['’`]/g, "")
-          .replace(/[^a-z0-9\s-]/g, " ")
-          .replace(/\s+/g, " ")
-          .trim();
-        if (normName.length < 4) continue;
-        const nameWords = normName.split(" ").filter((w) => w.length >= 3);
-
-        const matchedLine = parsedLines.find((entry) => {
-          if (
-            entry.clean.includes(normName) ||
-            (entry.clean.length >= 6 &&
-              normName.includes(entry.clean) &&
-              entry.clean.length >= normName.length * 0.72)
-          ) {
-            return true;
-          }
-          if (nameWords.length >= 2 && entry.words.length >= 2) {
-            const hits = nameWords.filter((nw) =>
-              entry.words.some(
-                (ew) =>
-                  ew === nw || (nw.length >= 5 && ew.startsWith(nw.slice(0, 4))),
-              ),
-            ).length;
-            return hits >= nameWords.length;
-          }
-          return false;
-        });
-
-        if (matchedLine) {
-          const totalDiv = primaryValue * matchedLine.qty;
-          const divVal = Math.round(totalDiv * 100) / 100;
-          const exVal = Math.round(totalDiv * rate * 10) / 10;
-          const displayName =
-            matchedLine.qty > 1 ? `${matchedLine.qty}x ${rawName}` : rawName;
-          const existing = found.get(displayName);
-          if (!existing || divVal > existing.divineValue) {
-            found.set(displayName, {
-              name: displayName,
-              ns,
-              exaltedValue: exVal,
-              divineValue: divVal,
-              url: `https://poe.ninja{selectedLeagueToUrl(false)}/${url}/${detailsId}`,
-            });
-          }
-        }
-      }
-    }
-
-    return {
-      loading: false,
-      items: [...found.values()].sort((a, b) => b.divineValue - a.divineValue),
-    };
-  }
-
   function searchNinjaByName(query: string): Array<{
     name: string;
     ns: string;
@@ -534,11 +417,15 @@ export const usePoeninja = createGlobalState(() => {
     url: string;
   }> {
     queuePricesFetch();
-    const q = query.toLowerCase().trim();
+    const raw = query.trim();
     if (!PRICES_DB.length) {
       load(true);
       return [];
     }
+
+    const qtyMatch = raw.match(/^(\d+)\s*[xх]?\s+(.+)$/i);
+    const qty = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
+    const q = (qtyMatch ? qtyMatch[2] : raw).toLowerCase().trim();
     if (q.length < 2) return [];
 
     const found = new Map<
@@ -565,12 +452,14 @@ export const usePoeninja = createGlobalState(() => {
         if (!rawName || !Number.isFinite(primaryValue)) continue;
         if (!rawName.toLowerCase().includes(q)) continue;
 
-        const divVal = Math.round(primaryValue * 100) / 100;
-        const exVal = Math.round(primaryValue * rate * 10) / 10;
-        const existing = found.get(rawName);
+        const totalDiv = primaryValue * qty;
+        const divVal = Math.round(totalDiv * 100) / 100;
+        const exVal = Math.round(totalDiv * rate * 10) / 10;
+        const displayName = qty > 1 ? `${qty}x ${rawName}` : rawName;
+        const existing = found.get(displayName);
         if (!existing || divVal > existing.divineValue) {
-          found.set(rawName, {
-            name: rawName,
+          found.set(displayName, {
+            name: displayName,
             ns,
             exaltedValue: exVal,
             divineValue: divVal,
@@ -610,7 +499,6 @@ export const usePoeninja = createGlobalState(() => {
     autoCurrency,
     queuePricesFetch,
     cachedCurrencyByQuery,
-    matchOcrLinesToNinja,
     searchNinjaByName,
     initialLoading: () => isLoading.value && !PRICES_DB.length,
     availableCoreCurrencies: readonly(availableCoreCurrencies),
