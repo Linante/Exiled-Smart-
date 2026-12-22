@@ -233,7 +233,35 @@ export class Shortcuts {
           } else if (
             entry.action.type === "ocr-text" &&
             entry.action.target === "heist-gems"
-          ) {
+          )  // Built-in Alt + V hotkey for Verisium Remnant OCR price scan
+    const remOk = globalShortcut.register("Alt+V", () => {
+      if (process.platform !== "win32") return;
+      const pressTime = Date.now();
+      const imageData = this.poeWindow.screenshot();
+      this.ocrWorker
+        .findHeistGems({
+          width: this.poeWindow.bounds.width,
+          height: this.poeWindow.bounds.height,
+          data: imageData,
+        })
+        .then((result) => {
+          this.server.sendEventTo("last-active", {
+            name: "MAIN->CLIENT::ocr-text",
+            payload: {
+              target: "verisium-remnant",
+              pressTime,
+              ocrTime: result.elapsed,
+              paragraphs: result.recognized.map((p) => p.text),
+            },
+          });
+        })
+        .catch(() => {});
+    });
+    if (!remOk) {
+      this.logger.write(
+        'warn [Shortcuts] Could not register Alt+V for Verisium scanner.',
+      );
+    }{
             if (process.platform !== "win32") return;
 
             const { action } = entry;
