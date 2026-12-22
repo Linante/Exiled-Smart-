@@ -77,9 +77,35 @@ export class Shortcuts {
     });
 
     uIOhook.on("keydown", (e) => {
-      if (!this.logKeys) return;
       const pressed = eventToString(e);
-      this.logger.write(`debug [Shortcuts] Keydown ${pressed}`);
+      if (this.logKeys) {
+        this.logger.write(`debug [Shortcuts] Keydown ${pressed}`);
+      }
+      if (pressed === "Alt + V" && this.poeWindow.isActive) {
+        if (process.platform !== "win32") return;
+        const pressTime = Date.now();
+        const imageData = this.poeWindow.screenshot();
+        this.ocrWorker
+          .ocrScreenText({
+            width: this.poeWindow.bounds.width,
+            height: this.poeWindow.bounds.height,
+            data: imageData,
+          })
+          .then((result) => {
+            this.server.sendEventTo("broadcast", {
+              name: "MAIN->CLIENT::ocr-text",
+              payload: {
+                target: "verisium-remnant",
+                pressTime,
+                ocrTime: result.elapsed,
+                paragraphs: result.error
+                  ? [`__ERR__:${result.error}`]
+                  : result.lines,
+              },
+            });
+          })
+          .catch(() => {});
+      }
     });
     uIOhook.on("keyup", (e) => {
       if (!this.logKeys) return;
