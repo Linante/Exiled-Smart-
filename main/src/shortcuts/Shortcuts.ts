@@ -162,7 +162,6 @@ export class Shortcuts {
         action.action.type === "toggle-overlay",
     );
   }
-
   private register() {
     for (const entry of this.actions) {
       const isOk = globalShortcut.register(
@@ -233,35 +232,7 @@ export class Shortcuts {
           } else if (
             entry.action.type === "ocr-text" &&
             entry.action.target === "heist-gems"
-          )  // Built-in Alt + V hotkey for Verisium Remnant OCR price scan
-    const remOk = globalShortcut.register("Alt+V", () => {
-      if (process.platform !== "win32") return;
-      const pressTime = Date.now();
-      const imageData = this.poeWindow.screenshot();
-      this.ocrWorker
-        .findHeistGems({
-          width: this.poeWindow.bounds.width,
-          height: this.poeWindow.bounds.height,
-          data: imageData,
-        })
-        .then((result) => {
-          this.server.sendEventTo("last-active", {
-            name: "MAIN->CLIENT::ocr-text",
-            payload: {
-              target: "verisium-remnant",
-              pressTime,
-              ocrTime: result.elapsed,
-              paragraphs: result.recognized.map((p) => p.text),
-            },
-          });
-        })
-        .catch(() => {});
-    });
-    if (!remOk) {
-      this.logger.write(
-        'warn [Shortcuts] Could not register Alt+V for Verisium scanner.',
-      );
-    }{
+          ) {
             if (process.platform !== "win32") return;
 
             const { action } = entry;
@@ -299,6 +270,36 @@ export class Shortcuts {
         globalShortcut.unregister(shortcutToElectron(entry.shortcut));
       }
     }
+
+    // Built-in Alt + V hotkey for Verisium Remnant OCR price scan
+    const remOk = globalShortcut.register("Alt+V", () => {
+      if (process.platform !== "win32") return;
+      const pressTime = Date.now();
+      const imageData = this.poeWindow.screenshot();
+      this.ocrWorker
+        .findHeistGems({
+          width: this.poeWindow.bounds.width,
+          height: this.poeWindow.bounds.height,
+          data: imageData,
+        })
+        .then((result) => {
+          this.server.sendEventTo("last-active", {
+            name: "MAIN->CLIENT::ocr-text",
+            payload: {
+              target: "verisium-remnant",
+              pressTime,
+              ocrTime: result.elapsed,
+              paragraphs: result.recognized.map((p) => p.text),
+            },
+          });
+        })
+        .catch(() => {});
+    });
+    if (!remOk) {
+      this.logger.write(
+        'warn [Shortcuts] Could not register Alt+V for Verisium scanner.',
+      );
+    }
   }
 
   private unregister() {
@@ -315,12 +316,6 @@ function pressKeysToCopyItemText(
   let keys = mergeTwoHotkeys("Ctrl + C", showModsKey).split(" + ");
   keys = keys.filter((key) => key !== "C");
   if (process.platform !== "darwin") {
-    // On non-Mac platforms, don't toggle keys that are already being pressed.
-    //
-    // For unknown reasons, we need to toggle pressed keys on Mac for advanced
-    // mod descriptions to be copied. You can test this by setting the shortcut
-    // to "Alt + any letter". They'll work with this line, but not if it's
-    // commented out.
     keys = keys.filter((key) => !pressedModKeys.includes(key));
   }
 
@@ -328,11 +323,8 @@ function pressKeysToCopyItemText(
     uIOhook.keyToggle(UiohookKey[key as UiohookKeyT], "down");
   }
 
-  // finally press `C` to copy text
   uIOhook.keyTap(UiohookKey.C);
 
-  // Timeout to enforce release of keys
-  // Game was dropping the release inputs for some reason
   setTimeout(() => {
     keys.reverse();
     for (const key of keys) {
