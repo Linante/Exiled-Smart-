@@ -46,33 +46,45 @@ const WorkerBody = {
 
     let elapsed = 0;
     const colorMat = Bindings.cvMatFromImage(screenshot);
-    // Crop center 70% width x 75% height where PoE 2 UI windows appear
-    const cropX = Math.floor(screenshot.width * 0.15);
-    const cropY = Math.floor(screenshot.height * 0.1);
-    const cropW = Math.floor(screenshot.width * 0.7);
-    const cropH = Math.floor(screenshot.height * 0.75);
+    // Capture left-to-center area (0% to 55% width) where Runeshape Combinations panel opens
+    const cropX = 0;
+    const cropY = Math.floor(screenshot.height * 0.12);
+    const cropW = Math.floor(screenshot.width * 0.55);
+    const cropH = Math.floor(screenshot.height * 0.78);
     const roiRect = new Bindings.cv.Rect(cropX, cropY, cropW, cropH);
     const cropped = colorMat.roi(roiRect);
     const grayMat = new Bindings.cv.Mat();
+    const scaledMat = new Bindings.cv.Mat();
 
     elapsed += timeIt(() => {
       Bindings.cv.cvtColor(cropped, grayMat, Bindings.cv.COLOR_BGR2GRAY);
-      // Invert bright text on dark PoE 2 UI background for high Tesseract accuracy
-      Bindings.cv.bitwise_not(grayMat, grayMat);
+      // Dark text on light parchment background: upscale 1.5x for crisp character recognition
+      Bindings.cv.resize(
+        grayMat,
+        scaledMat,
+        new Bindings.cv.Size(
+          Math.floor(grayMat.cols * 1.5),
+          Math.floor(grayMat.rows * 1.5),
+        ),
+        0,
+        0,
+        Bindings.cv.INTER_CUBIC,
+      );
     });
     cropped.delete();
+    grayMat.delete();
     colorMat.delete();
 
     Bindings.ocrSetImage(
-      grayMat.data,
-      grayMat.cols,
-      grayMat.rows,
-      grayMat.channels(),
+      scaledMat.data,
+      scaledMat.cols,
+      scaledMat.rows,
+      scaledMat.channels(),
     );
-    grayMat.delete();
+    scaledMat.delete();
 
-    // PSM 11 = Sparse text: find as much text as possible in no particular order
-    Bindings.tessApi.SetVariable("tessedit_pageseg_mode", "11");
+    // PSM 6 = Uniform block of text / lines (ideal for the Runeshape list)
+    Bindings.tessApi.SetVariable("tessedit_pageseg_mode", "6");
     elapsed += timeIt(() => {
       Bindings.tessApi.Recognize();
     });
