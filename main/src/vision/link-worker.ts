@@ -47,42 +47,47 @@ const WorkerBody = {
     try {
       let elapsed = 0;
       const colorMat = Bindings.cvMatFromImage(screenshot);
-      // Capture left-to-center Runeshape panel (x: 8%..48%, y: 15%..78%)
-      const cropX = Math.floor(screenshot.width * 0.08);
-      const cropY = Math.floor(screenshot.height * 0.15);
-      const cropW = Math.floor(screenshot.width * 0.4);
-      const cropH = Math.floor(screenshot.height * 0.63);
+      const cropX = Math.floor(screenshot.width * 0.05);
+      const cropY = Math.floor(screenshot.height * 0.14);
+      const cropW = Math.floor(screenshot.width * 0.45);
+      const cropH = Math.floor(screenshot.height * 0.65);
       const roiRect = new Bindings.cv.Rect(cropX, cropY, cropW, cropH);
       const cropped = colorMat.roi(roiRect);
       const grayMat = new Bindings.cv.Mat();
       const scaledMat = new Bindings.cv.Mat();
+      const binMat = new Bindings.cv.Mat();
 
       elapsed += timeIt(() => {
-        // CV_8UC4 (BGRA) requires COLOR_BGRA2GRAY (4 channels -> 1 channel)
         Bindings.cv.cvtColor(cropped, grayMat, Bindings.cv.COLOR_BGRA2GRAY);
         Bindings.cv.resize(
           grayMat,
           scaledMat,
-          new Bindings.cv.Size(
-            Math.floor(grayMat.cols * 1.5),
-            Math.floor(grayMat.rows * 1.5),
-          ),
+          new Bindings.cv.Size(grayMat.cols * 2, grayMat.rows * 2),
           0,
           0,
           Bindings.cv.INTER_LINEAR,
         );
+        // Threshold dark ink (< 115) on light parchment -> pure black text on white
+        Bindings.cv.threshold(
+          scaledMat,
+          binMat,
+          115,
+          255,
+          Bindings.cv.THRESH_BINARY,
+        );
       });
       cropped.delete();
       grayMat.delete();
+      scaledMat.delete();
       colorMat.delete();
 
       Bindings.ocrSetImage(
-        scaledMat.data,
-        scaledMat.cols,
-        scaledMat.rows,
-        scaledMat.channels(),
+        binMat.data,
+        binMat.cols,
+        binMat.rows,
+        binMat.channels(),
       );
-      scaledMat.delete();
+      binMat.delete();
 
       Bindings.tessApi.SetVariable("tessedit_pageseg_mode", "6");
       elapsed += timeIt(() => {
@@ -95,7 +100,14 @@ const WorkerBody = {
         .map((l) => l.trim())
         .filter((l) => l.length >= 3);
 
-      return { elapsed, lines, error: null as string | null };
+      return {
+        elapsed,
+        lines:
+          lines.length > 0
+            ? lines
+            : [`[diag: ${screenshot.width}x${screenshot.height}, 0 lines]`],
+        error: null as string | null,
+      };
     } catch (err) {
       return {
         elapsed: 0,
