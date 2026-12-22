@@ -41,4 +41,11 @@ export class OcrWorker {
     );
     return result;
   }
+
+  async ocrScreenText(image: ImageData) {
+    const result = await this.api.ocrScreenText(
+      Comlink.transfer(image, [image.data.buffer]),
+    );
+    return result;
+  }
 }
