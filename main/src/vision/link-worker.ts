@@ -46,44 +46,49 @@ const WorkerBody = {
 
     let elapsed = 0;
     const colorMat = Bindings.cvMatFromImage(screenshot);
-    // Capture left-to-center area (0% to 55% width) where Runeshape Combinations panel opens
-    const cropX = 0;
-    const cropY = Math.floor(screenshot.height * 0.12);
-    const cropW = Math.floor(screenshot.width * 0.55);
-    const cropH = Math.floor(screenshot.height * 0.78);
+    // Crop text column of Runeshape Combinations (x: 20%..50%, y: 18%..85%), skipping left rune icons
+    const cropX = Math.floor(screenshot.width * 0.2);
+    const cropY = Math.floor(screenshot.height * 0.18);
+    const cropW = Math.floor(screenshot.width * 0.3);
+    const cropH = Math.floor(screenshot.height * 0.67);
     const roiRect = new Bindings.cv.Rect(cropX, cropY, cropW, cropH);
     const cropped = colorMat.roi(roiRect);
     const grayMat = new Bindings.cv.Mat();
     const scaledMat = new Bindings.cv.Mat();
+    const binMat = new Bindings.cv.Mat();
 
     elapsed += timeIt(() => {
       Bindings.cv.cvtColor(cropped, grayMat, Bindings.cv.COLOR_BGR2GRAY);
-      // Dark text on light parchment background: upscale 1.5x for crisp character recognition
       Bindings.cv.resize(
         grayMat,
         scaledMat,
-        new Bindings.cv.Size(
-          Math.floor(grayMat.cols * 1.5),
-          Math.floor(grayMat.rows * 1.5),
-        ),
+        new Bindings.cv.Size(grayMat.cols * 2, grayMat.rows * 2),
         0,
         0,
         Bindings.cv.INTER_CUBIC,
       );
+      // Binarize parchment background to pure white and dark text to pure black
+      Bindings.cv.threshold(
+        scaledMat,
+        binMat,
+        0,
+        255,
+        Bindings.cv.THRESH_BINARY + Bindings.cv.THRESH_OTSU,
+      );
     });
     cropped.delete();
     grayMat.delete();
+    scaledMat.delete();
     colorMat.delete();
 
     Bindings.ocrSetImage(
-      scaledMat.data,
-      scaledMat.cols,
-      scaledMat.rows,
-      scaledMat.channels(),
+      binMat.data,
+      binMat.cols,
+      binMat.rows,
+      binMat.channels(),
     );
-    scaledMat.delete();
+    binMat.delete();
 
-    // PSM 6 = Uniform block of text / lines (ideal for the Runeshape list)
     Bindings.tessApi.SetVariable("tessedit_pageseg_mode", "6");
     elapsed += timeIt(() => {
       Bindings.tessApi.Recognize();
