@@ -85,6 +85,216 @@ export interface CoreCurrency {
   icon: string;
 }
 
+export interface BossDropEntry {
+  name: string;
+  kind: "Unique" | "Lineage Gem" | "Currency / Key";
+}
+
+export interface PinnacleBossInfo {
+  id: string;
+  name: string;
+  activity: string;
+  entry: string;
+  drops: BossDropEntry[];
+}
+
+export const PINNACLE_BOSSES: PinnacleBossInfo[] = [
+  {
+    id: "arbiter",
+    name: "The Arbiter of Ash",
+    activity: "The Burning Monolith",
+    entry: "3x Crisis Fragments (Ancient, Faded, Weathered)",
+    drops: [
+      { name: "Morior Invictus", kind: "Unique" },
+      { name: "Ab Aeterno", kind: "Unique" },
+      { name: "Solus Ipse", kind: "Unique" },
+      { name: "Sine Aequo", kind: "Unique" },
+      { name: "The Hammer of Faith", kind: "Unique" },
+      { name: "Sacred Flame", kind: "Unique" },
+      { name: "Calamity Fragment", kind: "Currency / Key" },
+    ],
+  },
+  {
+    id: "divine-arbiter",
+    name: "Divine Arbiter (Uber)",
+    activity: "The Burning Monolith (Uber)",
+    entry: "3x Calamity Fragments",
+    drops: [
+      { name: "Sacred Flame", kind: "Unique" },
+      { name: "The Hammer of Faith", kind: "Unique" },
+      { name: "Morior Invictus", kind: "Unique" },
+      { name: "Ab Aeterno", kind: "Unique" },
+      { name: "Solus Ipse", kind: "Unique" },
+      { name: "Sine Aequo", kind: "Unique" },
+    ],
+  },
+  {
+    id: "xesht",
+    name: "Xesht, We That Are One",
+    activity: "Twisted Domain (Breach)",
+    entry: "Breachstone",
+    drops: [
+      { name: "Hand of Wisdom and Action", kind: "Unique" },
+      { name: "Controlled Metamorphosis", kind: "Unique" },
+      { name: "Skin of the Loyal", kind: "Unique" },
+      { name: "Beyond Reach", kind: "Unique" },
+      { name: "Choir of the Storm", kind: "Unique" },
+      { name: "Xoph's Blood", kind: "Unique" },
+      { name: "The Pandemonius", kind: "Unique" },
+      { name: "Uul-Netol's Embrace", kind: "Unique" },
+    ],
+  },
+  {
+    id: "king-in-the-mists",
+    name: "The King in the Mists",
+    activity: "Crux of Nothingness (Ritual)",
+    entry: "An Audience with the King",
+    drops: [
+      { name: "Ingenuity", kind: "Unique" },
+      { name: "From Nothing", kind: "Unique" },
+      { name: "Beetlebite", kind: "Unique" },
+      { name: "Pragmatism", kind: "Unique" },
+      { name: "The Burden of Shadows", kind: "Unique" },
+    ],
+  },
+  {
+    id: "olroth",
+    name: "Olroth, Origin of the Fall",
+    activity: "Expedition Logbook (Lvl 79+)",
+    entry: "Logbook (Knights of the Sun / Boss)",
+    drops: [
+      { name: "Olroth's Resolve", kind: "Unique" },
+      { name: "Heroic Tragedy", kind: "Unique" },
+      { name: "Keeper of the Arc", kind: "Unique" },
+      { name: "Svalinn", kind: "Unique" },
+    ],
+  },
+  {
+    id: "medved-vorana-uhtred",
+    name: "Medved / Vorana / Uhtred",
+    activity: "Expedition Logbook Bosses",
+    entry: "Expedition Logbook (Order / Black Scythe / Druids)",
+    drops: [
+      { name: "Heroic Tragedy", kind: "Unique" },
+      { name: "Faithguard", kind: "Unique" },
+      { name: "Alkem Eira", kind: "Unique" },
+      { name: "Cadigan's Crown", kind: "Unique" },
+      { name: "Olroth's Resolve", kind: "Unique" },
+    ],
+  },
+  {
+    id: "abberath",
+    name: "Abberath (Triskelion)",
+    activity: "Expedition / Triskelion Encounter",
+    entry: "Triskelion / Expedition Remnant",
+    drops: [
+      { name: "Abberath's Hooves", kind: "Unique" },
+      { name: "Heroic Tragedy", kind: "Unique" },
+    ],
+  },
+  {
+    id: "simulacrum",
+    name: "Simulacrum (Kosis & Omniphobia)",
+    activity: "Delirium Waves (15 Waves)",
+    entry: "Simulacrum (300 Splinters)",
+    drops: [
+      { name: "Megalomaniac", kind: "Unique" },
+      { name: "Melting Maelstrom", kind: "Unique" },
+      { name: "Assailum", kind: "Unique" },
+      { name: "Perfidy", kind: "Unique" },
+      { name: "Collapsing Horizon", kind: "Unique" },
+      { name: "Strugglescream", kind: "Unique" },
+    ],
+  },
+  {
+    id: "raven",
+    name: "Raven (Delirium Boss)",
+    activity: "Delirium Pinnacle Encounter",
+    entry: "Delirium Boss Key / Simulacrum",
+    drops: [
+      { name: "Megalomaniac", kind: "Unique" },
+      { name: "Melting Maelstrom", kind: "Unique" },
+      { name: "Strugglescream", kind: "Unique" },
+    ],
+  },
+  {
+    id: "zarokh",
+    name: "Zarokh, the Temporal",
+    activity: "Trial of the Sekhemas (4th Floor)",
+    entry: "Test of Time Barya (Lvl 75+)",
+    drops: [
+      { name: "Temporalis", kind: "Unique" },
+      { name: "Against the Darkness", kind: "Unique" },
+      { name: "Sandstorm Visage", kind: "Unique" },
+      { name: "Sekhema's Resolve", kind: "Unique" },
+      { name: "Blessed Bonds", kind: "Unique" },
+      { name: "The Last Flame", kind: "Currency / Key" },
+    ],
+  },
+  {
+    id: "trialmaster",
+    name: "The Trialmaster",
+    activity: "Trial of Chaos (10 Waves)",
+    entry: "Inscribed Ultimatum + 3 Fates",
+    drops: [
+      { name: "Adorned", kind: "Unique" },
+      { name: "Mahuxotl's Machination", kind: "Unique" },
+      { name: "Hateforge", kind: "Unique" },
+      { name: "Glimpse of Chaos", kind: "Unique" },
+      { name: "Zerphi's Genesis", kind: "Unique" },
+    ],
+  },
+  {
+    id: "kulemak",
+    name: "Kulemak (Abyss Pinnacle)",
+    activity: "Abyssal Depths / Well of Souls",
+    entry: "Abyssal Invitation / Depths Key",
+    drops: [
+      { name: "Darkness Enthroned", kind: "Unique" },
+      { name: "Lightpoacher", kind: "Unique" },
+      { name: "Shroud of the Lightless", kind: "Unique" },
+      { name: "Bubonic Trail", kind: "Unique" },
+      { name: "Tombfist", kind: "Unique" },
+      { name: "Amanamu's Gaze", kind: "Unique" },
+      { name: "Tecrod's Gaze", kind: "Unique" },
+    ],
+  },
+  {
+    id: "black-knight",
+    name: "The Black Knight",
+    activity: "Starfall Crater (Atlas Encounter)",
+    entry: "Random Atlas Map Event (Starfall Crater)",
+    drops: [
+      { name: "Svalinn", kind: "Unique" },
+      { name: "The Surrender", kind: "Unique" },
+    ],
+  },
+  {
+    id: "sevira",
+    name: "Sevira, Sovereign of Silas",
+    activity: "Pinnacle / Sovereign Encounter",
+    entry: "Sovereign Invitation / Map Boss",
+    drops: [
+      { name: "Bloodvial of Sevira", kind: "Unique" },
+      { name: "Headhunter", kind: "Unique" },
+    ],
+  },
+  {
+    id: "atziri",
+    name: "Atziri, Queen of the Vaal",
+    activity: "The Apex of Sacrifice / Vaal Pinnacle",
+    entry: "Vaal Sacrifice Fragments",
+    drops: [
+      { name: "Atziri's Acuity", kind: "Unique" },
+      { name: "Atziri's Disfavour", kind: "Unique" },
+      { name: "Atziri's Splendour", kind: "Unique" },
+      { name: "Atziri's Step", kind: "Unique" },
+      { name: "Atziri's Promise", kind: "Unique" },
+      { name: "The Vertex", kind: "Unique" },
+    ],
+  },
+];
+
 function getAvailableCoreCurrencies(): CoreCurrency[] {
   return [
     {
@@ -110,7 +320,6 @@ export const DivCurrency: CoreCurrency = {
   text: "Divine Orb",
   icon: "/images/div.png",
 };
-
 function describeBaseType(bt: BaseType): string[] {
   const lines: string[] = [];
 
@@ -658,6 +867,89 @@ export const usePoeninja = createGlobalState(() => {
       .slice(0, 8);
   }
 
+  function getExactNinjaItem(
+    rawName: string,
+    kindHint: BossDropEntry["kind"],
+  ): {
+    name: string;
+    rawName: string;
+    ns: string;
+    exaltedValue: number;
+    divineValue: number;
+    description: string[];
+    url: string;
+    hasPrice: boolean;
+  } {
+    queuePricesFetch();
+    const nsGuess =
+      kindHint === "Unique"
+        ? "UNIQUE"
+        : kindHint === "Lineage Gem"
+          ? "GEM"
+          : "ITEM";
+    const baseDesc = lookupItemDescription(rawName, nsGuess);
+    const cachedDesc = REMOTE_DESC_CACHE.get(rawName) ?? baseDesc;
+
+    if (!PRICES_DB.length) {
+      load(true);
+      return {
+        name: rawName,
+        rawName,
+        ns: nsGuess,
+        exaltedValue: 0,
+        divineValue: 0,
+        description: cachedDesc,
+        url: "",
+        hasPrice: false,
+      };
+    }
+
+    const rate = xchgRate.value || 100;
+    const escaped = rawName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const exactRx = new RegExp(
+      `"name":"${escaped}"(?:,"variant":"([^"]*)")?,"primaryValue":([0-9.]+),"detailsId":"([^"]+)"`,
+    );
+
+    let bestDiv = -1;
+    let bestNs = nsGuess;
+    let bestUrl = "";
+
+    for (const { ns, url, lines } of PRICES_DB) {
+      const m = exactRx.exec(lines);
+      if (!m) continue;
+      const val = parseFloat(m[2]);
+      if (Number.isFinite(val) && val > bestDiv) {
+        bestDiv = val;
+        bestNs = ns;
+        bestUrl = `https://poe.ninja{selectedLeagueToUrl(false)}/${url}/${m[3]}`;
+      }
+    }
+
+    if (bestDiv >= 0) {
+      return {
+        name: rawName,
+        rawName,
+        ns: bestNs,
+        exaltedValue: Math.round(bestDiv * rate * 10) / 10,
+        divineValue: Math.round(bestDiv * 100) / 100,
+        description: cachedDesc,
+        url: bestUrl,
+        hasPrice: true,
+      };
+    }
+
+    return {
+      name: rawName,
+      rawName,
+      ns: nsGuess,
+      exaltedValue: 0,
+      divineValue: 0,
+      description: cachedDesc,
+      url: "",
+      hasPrice: false,
+    };
+  }
+
   setInterval(() => {
     load();
   }, RETRY_INTERVAL_MS);
@@ -684,6 +976,7 @@ export const usePoeninja = createGlobalState(() => {
     queuePricesFetch,
     cachedCurrencyByQuery,
     searchNinjaByName,
+    getExactNinjaItem,
     initialLoading: () => isLoading.value && !PRICES_DB.length,
     availableCoreCurrencies: readonly(availableCoreCurrencies),
     ITEM_DROP,
