@@ -31,13 +31,13 @@
     >
     <loading-animation />
 
-    <!-- Verisium Remnant & Quick Price Lookup (Alt + V) -->
+    <!-- Verisium Remnant, Quick Price Lookup & Pinnacle Boss Guide (Alt + V) -->
     <div
       v-if="remnantOpen"
       class="widget-default-style mx-auto mt-6 rounded border border-emerald-600 bg-gray-900 p-3 text-sm text-gray-100 shadow-xl"
       style="
-        min-width: 26rem;
-        max-width: 36rem;
+        min-width: 30rem;
+        max-width: 44rem;
         z-index: 999;
         position: absolute;
         left: 0;
@@ -46,12 +46,34 @@
       @mousedown.stop
       @click.stop
     >
+      <!-- Top Header & Tabs -->
       <div
         class="flex items-center justify-between border-b border-gray-700 pb-1.5"
       >
-        <span class="font-bold text-emerald-300">
-          Quick Price Lookup (poe.ninja)
-        </span>
+        <div class="flex items-center gap-1.5">
+          <button
+            class="rounded px-2.5 py-0.5 text-xs font-bold transition-colors"
+            :class="
+              remnantTab === 'lookup'
+                ? 'bg-emerald-600 text-black'
+                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            "
+            @click="switchRemnantTab('lookup')"
+          >
+            Quick Lookup
+          </button>
+          <button
+            class="rounded px-2.5 py-0.5 text-xs font-bold transition-colors"
+            :class="
+              remnantTab === 'bosses'
+                ? 'bg-amber-500 text-black'
+                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            "
+            @click="switchRemnantTab('bosses')"
+          >
+            Boss Drops
+          </button>
+        </div>
         <button
           class="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-700"
           @click="closeRemnantScanner"
@@ -60,70 +82,157 @@
         </button>
       </div>
 
-      <div class="mt-2">
-        <input
-          ref="remnantInputRef"
-          v-model="remnantQuery"
-          type="text"
-          placeholder="Type item, gem, unique, omen, rune (e.g. mageblood, spark, 3 regal)..."
-          class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-xs text-white placeholder-gray-400 focus:border-emerald-500 focus:outline-none"
-          @keydown.esc="closeRemnantScanner"
-        />
-      </div>
+      <!-- TAB 1: Quick Price Lookup -->
+      <div v-if="remnantTab === 'lookup'">
+        <div class="mt-2">
+          <input
+            ref="remnantInputRef"
+            v-model="remnantQuery"
+            type="text"
+            placeholder="Type item, gem, unique, omen, rune (e.g. mageblood, spark, 3 regal)..."
+            class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-xs text-white placeholder-gray-400 focus:border-emerald-500 focus:outline-none"
+            @keydown.esc="closeRemnantScanner"
+          />
+        </div>
 
-      <div
-        v-if="remnantQuery.trim().length < 2"
-        class="mt-2 text-xs text-gray-400"
-      >
-        Start typing 2+ letters to check live poe.ninja prices (hover any item for full stats & description).
-      </div>
-      <div
-        v-else-if="displayedRemnantItems.length === 0"
-        class="mt-2 text-xs text-amber-300"
-      >
-        No items matching "{{ remnantQuery }}" found on poe.ninja.
-      </div>
-      <div v-else class="mt-2 space-y-1">
         <div
-          v-for="(entry, idx) in displayedRemnantItems.slice(0, 7)"
-          :key="entry.name"
-          class="cursor-pointer rounded px-2 py-1 transition-colors"
-          :class="
-            hoveredRemnantItem?.name === entry.name
-              ? 'border border-sky-400 bg-gray-700 text-white'
-              : idx === 0
-                ? 'border border-emerald-500 bg-emerald-950 font-semibold text-white'
-                : 'bg-gray-800 text-gray-200 hover:bg-gray-750'
-          "
-          @mouseenter="onHoverRemnantItem(entry)"
-          @mouseleave="onLeaveRemnantItem"
+          v-if="remnantQuery.trim().length < 2"
+          class="mt-2 text-xs text-gray-400"
         >
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span
-                v-if="idx === 0"
-                class="rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-black"
-              >
-                TOP
-              </span>
-              <span>{{ entry.name }}</span>
+          Start typing 2+ letters to check live poe.ninja prices (hover any item for full stats & description).
+        </div>
+        <div
+          v-else-if="displayedRemnantItems.length === 0"
+          class="mt-2 text-xs text-amber-300"
+        >
+          No items matching "{{ remnantQuery }}" found on poe.ninja.
+        </div>
+        <div v-else class="mt-2 space-y-1">
+          <div
+            v-for="(entry, idx) in displayedRemnantItems.slice(0, 7)"
+            :key="entry.name"
+            class="cursor-pointer rounded px-2 py-1 transition-colors"
+            :class="
+              hoveredRemnantItem?.name === entry.name
+                ? 'border border-sky-400 bg-gray-700 text-white'
+                : idx === 0
+                  ? 'border border-emerald-500 bg-emerald-950 font-semibold text-white'
+                  : 'bg-gray-800 text-gray-200 hover:bg-gray-700'
+            "
+            @mouseenter="onHoverRemnantItem(entry)"
+            @mouseleave="onLeaveRemnantItem"
+          >
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span
+                  v-if="idx === 0"
+                  class="rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-black"
+                >
+                  TOP
+                </span>
+                <span>{{ entry.name }}</span>
+              </div>
+              <div class="text-right font-mono text-xs">
+                <span
+                  v-if="entry.divineValue >= 0.9"
+                  class="font-bold text-amber-300"
+                >
+                  {{ entry.divineValue }} div
+                </span>
+                <span v-else class="text-emerald-300">
+                  {{ entry.exaltedValue }} ex
+                </span>
+              </div>
             </div>
-            <div class="text-right font-mono text-xs">
-              <span
-                v-if="entry.divineValue >= 0.9"
-                class="font-bold text-amber-300"
+          </div>
+        </div>
+      </div>
+      <!-- TAB 2: Pinnacle Boss Drops Guide -->
+      <div v-else class="mt-2 grid grid-cols-12 gap-2">
+        <!-- Left column: Bosses list -->
+        <div
+          class="col-span-5 max-h-72 space-y-1 overflow-y-auto pr-1"
+          style="scrollbar-width: thin"
+        >
+          <div
+            v-for="boss in pinnacleBosses"
+            :key="boss.id"
+            class="cursor-pointer rounded px-2 py-1 text-xs transition-colors"
+            :class="
+              selectedBoss.id === boss.id
+                ? 'border border-amber-500 bg-amber-950 font-semibold text-amber-200'
+                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            "
+            @mouseenter="selectBoss(boss)"
+            @click="selectBoss(boss)"
+          >
+            <div class="truncate">{{ boss.name }}</div>
+            <div class="truncate text-gray-400" style="font-size: 0.68rem">
+              {{ boss.activity }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Right column: Boss entry & drops -->
+        <div class="col-span-7 flex flex-col justify-between rounded bg-gray-800 p-2">
+          <div>
+            <div class="text-xs font-bold text-amber-300">
+              {{ selectedBoss.name }}
+            </div>
+            <div class="mt-0.5 text-xs text-gray-400">
+              Key: <span class="text-gray-200">{{ selectedBoss.entry }}</span>
+            </div>
+
+            <div class="mt-2 space-y-1">
+              <div
+                v-for="drop in selectedBossDrops"
+                :key="drop.name"
+                class="flex cursor-pointer items-center justify-between rounded px-2 py-1 text-xs transition-colors"
+                :class="
+                  hoveredRemnantItem?.name === drop.name
+                    ? 'border border-sky-400 bg-gray-700 text-white'
+                    : 'bg-gray-900 text-gray-200 hover:bg-gray-700'
+                "
+                @mouseenter="onHoverRemnantItem(drop.item)"
+                @mouseleave="onLeaveRemnantItem"
               >
-                {{ entry.divineValue }} div
-              </span>
-              <span v-else class="text-emerald-300">
-                {{ entry.exaltedValue }} ex
-              </span>
+                <div class="flex items-center gap-1.5 truncate pr-2">
+                  <span
+                    class="rounded px-1 text-xs"
+                    :class="
+                      drop.kind === 'Unique'
+                        ? 'bg-orange-950 text-orange-300'
+                        : drop.kind === 'Lineage Gem'
+                          ? 'bg-teal-950 text-teal-300'
+                          : 'bg-gray-700 text-gray-300'
+                    "
+                    style="font-size: 0.65rem"
+                  >
+                    {{ drop.kind === "Unique" ? "U" : drop.kind === "Lineage Gem" ? "G" : "K" }}
+                  </span>
+                  <span class="truncate">{{ drop.name }}</span>
+                </div>
+                <div class="shrink-0 font-mono text-xs">
+                  <template v-if="drop.item.hasPrice">
+                    <span
+                      v-if="drop.item.divineValue >= 0.9"
+                      class="font-bold text-amber-300"
+                    >
+                      {{ drop.item.divineValue }} div
+                    </span>
+                    <span v-else class="text-emerald-300">
+                      {{ drop.item.exaltedValue }} ex
+                    </span>
+                  </template>
+                  <span v-else class="text-gray-500">—</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Full In-game Item / Gem / Unique Description Panel on Hover -->
+      <!-- Shared Full In-game Item / Gem / Unique Description Panel on Hover -->
       <div
         v-if="hoveredRemnantItem"
         class="mt-2 rounded border border-sky-700 bg-gray-950 p-2 text-xs text-gray-200"
@@ -172,7 +281,6 @@
     </div>
   </div>
 </template>
-
 <script lang="ts">
 import {
   defineComponent,
@@ -193,6 +301,8 @@ import LoadingAnimation from "./LoadingAnimation.vue";
 import {
   usePoeninja,
   fetchItemFullDescription,
+  PINNACLE_BOSSES,
+  PinnacleBossInfo,
 } from "@/web/background/Prices";
 import { useLeagues } from "@/web/background/Leagues";
 import { useClientLog } from "@/web/client-log/client-log";
@@ -206,10 +316,14 @@ export default defineComponent({
     DevWidget,
   },
   setup() {
-    const { searchNinjaByName, queuePricesFetch } = usePoeninja();
+    const { searchNinjaByName, getExactNinjaItem, queuePricesFetch } =
+      usePoeninja();
     const remnantOpen = shallowRef(false);
+    const remnantTab = shallowRef<"lookup" | "bosses">("lookup");
     const remnantQuery = shallowRef("");
     const remnantInputRef = shallowRef<HTMLInputElement | null>(null);
+    const selectedBoss = shallowRef<PinnacleBossInfo>(PINNACLE_BOSSES[0]);
+
     type SearchEntry = ReturnType<typeof searchNinjaByName>[number];
     const hoveredRemnantItem = shallowRef<SearchEntry | null>(null);
     const hoveredDescLines = shallowRef<string[]>([]);
@@ -234,6 +348,33 @@ export default defineComponent({
       hoveredDescLines.value = [];
       hoveredLoading.value = false;
     }
+
+    function switchRemnantTab(tab: "lookup" | "bosses") {
+      remnantTab.value = tab;
+      onLeaveRemnantItem();
+      queuePricesFetch();
+      if (tab === "lookup") {
+        nextTick(() => {
+          remnantInputRef.value?.focus();
+        });
+      }
+    }
+
+    function selectBoss(boss: PinnacleBossInfo) {
+      if (selectedBoss.value.id !== boss.id) {
+        selectedBoss.value = boss;
+        onLeaveRemnantItem();
+      }
+    }
+
+    const selectedBossDrops = computed(() => {
+      if (!remnantOpen.value || remnantTab.value !== "bosses") return [];
+      return selectedBoss.value.drops.map((d) => ({
+        name: d.name,
+        kind: d.kind,
+        item: getExactNinjaItem(d.name, d.kind),
+      }));
+    });
 
     function closeRemnantScanner() {
       remnantOpen.value = false;
@@ -264,11 +405,12 @@ export default defineComponent({
       remnantQuery.value = "";
       onLeaveRemnantItem();
       remnantOpen.value = true;
-      nextTick(() => {
-        remnantInputRef.value?.focus();
-      });
+      if (remnantTab.value === "lookup") {
+        nextTick(() => {
+          remnantInputRef.value?.focus();
+        });
+      }
     });
-
     useLeagues().load();
     const { handleLine } = useClientLog();
 
@@ -291,6 +433,7 @@ export default defineComponent({
         AppConfig().widgets = value;
       },
     });
+
     window.addEventListener("blur", () => {
       nextTick(() => {
         saveConfig();
@@ -430,7 +573,6 @@ export default defineComponent({
         wmFlags: ["uninitialized"],
       });
     }
-
     const visibilityState = computed(() => {
       let exclusive = AppConfig().widgets.find(
         (w) => w.wmZorder === "exclusive" && w.wmWants === "show",
@@ -587,6 +729,12 @@ export default defineComponent({
       registry,
       isDev: import.meta.env.DEV,
       remnantOpen,
+      remnantTab,
+      switchRemnantTab,
+      pinnacleBosses: PINNACLE_BOSSES,
+      selectedBoss,
+      selectBoss,
+      selectedBossDrops,
       remnantQuery,
       remnantInputRef,
       hoveredRemnantItem,
